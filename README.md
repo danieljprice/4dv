@@ -1,0 +1,61 @@
+# 4DV — parametric video
+
+A 4DV file (`.4dv`) holds video with two axes: **time**, which plays like
+normal video, and a **physical parameter** (wavelength, grain size, echo time,
+…) that the viewer scrubs with a slider while it plays. Each sampled parameter
+value is an ordinary frame-synchronised MP4 stream; the player blends the two
+streams that bracket the slider value on the GPU.
+
+| Directory | Contents |
+| --- | --- |
+| [spec/](spec/) | Format specification v0.1 (draft) and manifest JSON Schema |
+| [python/](python/) | `fourdv` package: pack MP4s, write from numpy, validate, inspect |
+| [player/](player/) | Native macOS player (Swift, AVFoundation + Metal) |
+| `examples/` | Generated example files (not tracked) |
+
+## Python tools
+
+Requires Python ≥ 3.9, numpy and ffmpeg on the `PATH`.
+
+```bash
+export PYTHONPATH=python          # or: pip install -e python
+
+# bundle frame-synchronised MP4s (in order of increasing parameter value)
+python3 -m fourdv pack movie*.mp4 --name "grain size" --units "µm" --scale log \
+    --values 1.37 2.57 4.81 --reencode -o out.4dv
+
+python3 -m fourdv synth -o examples/synth.4dv   # test pattern
+python3 -m fourdv validate out.4dv
+python3 -m fourdv info out.4dv
+```
+
+`--reencode` re-encodes with a keyframe every 10 frames (H.264, CRF 18), which
+keeps seeking in time fast. From numpy:
+
+```python
+from fourdv import write_4dv
+write_4dv("out.4dv", data, param_values, fps=10, name="wavelength", units="nm",
+          scale="linear", cmap="inferno")     # data shape (time, parameter, y, x)
+```
+
+Tests: `python3 -m unittest discover python/tests`
+
+## macOS player
+
+Requires macOS 14+ and Xcode (the scripts set `DEVELOPER_DIR` to
+`/Applications/Xcode.app` automatically if `xcode-select` points elsewhere).
+
+```bash
+cd player
+scripts/make_app.sh --install      # builds 4DV Player into ~/Applications, registers .4dv
+swift run FourDVPlayer ../examples/synth.4dv   # or run straight from the package
+```
+
+Controls: space plays/pauses, ← → step one frame, ↑ ↓ step one parameter
+stream; drag-and-drop or ⌘O opens a file. Set `FOURDV_TIMING=1` to log decode
+times, `FOURDV_DEBUG=1` to log view set-up and draws (`=2` also reads back a pixel
+of each drawn frame). For the installed app: `open --env FOURDV_DEBUG=1 --stderr log.txt file.4dv`.
+
+Tests: `swift test` (needs Xcode's toolchain, e.g.
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`).
+`FOURDV_BENCH=path/to/file.4dv swift test --filter Benchmark` reports decode timing.

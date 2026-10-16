@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fourdv"
+version = "0.1.0"
+description = "Reference tools for the 4DV parametric video format"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[project.scripts]
+fourdv = "fourdv.cli:main"

@@ -1,0 +1,186 @@
+# 4DV File Format — v0.1 (draft)
+
+Status: **experimental draft**. v0.x versions may introduce breaking changes.
+
+## 1. Overview
+
+A 4DV file holds video that varies along two axes:
+
+- **time** — played back like normal video, at a fixed frame rate;
+- **parameter** — a physical quantity (wavelength, grain size, echo time, …)
+  sampled at N *keyframe values*, which the viewer scrubs independently of time.
+
+Each parameter keyframe is stored as an ordinary, frame-synchronised video
+stream. A player displays the two streams that bracket the current parameter
+value and blends their frames in real time, so time and parameter can both be
+changed during playback.
+
+The file extension is `.4dv` and the media type is `application/x-4dv`.
+
+## 2. Container
+
+A 4DV file is a ZIP archive (PKWARE APPNOTE 6.3) with these constraints:
+
+1. Every entry MUST use compression method 0 (STORED). Entries MUST NOT be
+   encrypted. Video streams are already compressed; storing them uncompressed
+   in the ZIP lets readers memory-map or HTTP range-read them in place.
+2. The first entry MUST be named `mimetype`, MUST contain exactly the ASCII
+   bytes `application/x-4dv` (no newline) and MUST have no extra field. The
+   file can therefore be identified by the bytes at offset 30
+   (`mimetypeapplication/x-4dv`).
+3. The second entry MUST be `manifest.json` (UTF-8 JSON, §3).
+4. Stream entries SHOULD live under `streams/`. The data of each stream entry
+   MUST start at a file offset that is a multiple of 64 bytes. Writers achieve
+   this by padding the local-header extra field (header ID `0x4456`, "4D").
+5. ZIP64 extensions MAY be used for archives or entries larger than 4 GiB.
+6. Readers MUST ignore entries not referenced by the manifest.
+
+## 3. Manifest
+
+`manifest.json` is a JSON object. Unknown keys MUST be ignored by readers.
+A machine-readable JSON Schema is in [`manifest.schema.json`](manifest.schema.json).
+
+```json
+{
+  "format": "4dv",
+  "version": "0.1",
+  "time": {
+    "frame_rate": 10,
+    "frame_count": 160,
+    "label": "time",
+    "units": "s",
+    "values": null
+  },
+  "parameter": {
+    "name": "grain size",
+    "units": "µm",
+    "scale": "log",
+    "interpolation": "linear",
+    "blend_space": "display"
+  },
+  "video": {
+    "width": 1280,
+    "height": 720,
+    "codec": "avc1",
+    "pix_fmt": "yuv420p",
+    "color": "bt709"
+  },
+  "streams": [
+    {"path": "streams/000.mp4", "value": 1.37, "encoding": "full"},
+    {"path": "streams/001.mp4", "value": 2.57, "encoding": "full"}
+  ],
+  "metadata": {
+    "title": "", "author": "", "created": "", "description": "", "source": ""
+  }
+}
+```
+
+### 3.1 Top level
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `format` | string | yes | Always `"4dv"`. |
+| `version` | string | yes | `"MAJOR.MINOR"`. This document defines `0.1`. |
+| `time` | object | yes | §3.2 |
+| `parameter` | object | yes | §3.3 |
+| `video` | object | yes | §3.4 |
+| `streams` | array | yes | §3.5, at least one entry. |
+| `metadata` | object | no | Free-form descriptive strings. |
+
+### 3.2 `time`
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `frame_rate` | number > 0 | yes | Playback rate in frames per second. |
+| `frame_count` | integer ≥ 1 | yes | Number of frames in every stream. |
+| `label` | string | no | Axis label for display (default `"time"`). |
+| `units` | string | no | Units of `values` (default `"s"`). |
+| `values` | array of numbers, or null | no | Physical time of each frame (length `frame_count`), for display only, e.g. simulation time. When absent, frame *i* is labelled *i* / `frame_rate` seconds. |
+
+### 3.3 `parameter`
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | yes | Name of the parameter, e.g. `"wavelength"`. |
+| `units` | string | no | Units of the stream values. |
+| `scale` | `"linear"` \| `"log"` | yes | Space in which the slider moves and in which interpolation weights are computed. `log` requires all values > 0. |
+| `interpolation` | `"linear"` \| `"nearest"` | no | Default `"linear"`. |
+| `blend_space` | `"display"` \| `"linear"` | no | Default `"display"`: blend the decoded (gamma-encoded) RGB values. `"linear"`: convert to linear light, blend, convert back. |
+
+### 3.4 `video`
+
+Describes properties shared by all streams.
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `width`, `height` | integer | yes | Frame size in pixels. |
+| `codec` | string | yes | ISO-BMFF sample entry code: `avc1` (H.264), `hvc1` (HEVC) or `av01` (AV1). |
+| `pix_fmt` | string | no | e.g. `yuv420p`. |
+| `color` | string | no | Colour primaries / matrix, e.g. `bt709`. |
+
+### 3.5 `streams`
+
+An array, ordered by strictly increasing `value`.
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | yes | ZIP entry name of the stream. |
+| `value` | number | yes | Parameter value of this keyframe. |
+| `encoding` | string | yes | `"full"`: a self-contained video. |
+
+Encoding `"residual"` (a stream holding the difference from a `"base"` stream)
+is reserved for a future version. Readers MUST reject files that contain an
+encoding they do not implement.
+
+## 4. Stream requirements
+
+Every stream MUST:
+
+- be an MP4 (ISO-BMFF) file with exactly one video track using `video.codec`;
+- have dimensions `video.width` × `video.height`;
+- be constant frame rate at `time.frame_rate`, with exactly `time.frame_count`
+  frames, where frame *i* has presentation time *i* / `frame_rate`.
+
+Frame *i* of every stream depicts the same instant of time. Streams SHOULD
+have a keyframe interval of at most one second so that seeking in time is
+fast, and SHOULD place the `moov` box before `mdat` ("faststart").
+
+## 5. Playback semantics
+
+Let the stream values be v₀ < v₁ < … < v₍N−1₎ and the requested parameter value
+be *v*, clamped to [v₀, v₍N−1₎]. Define the map *s* as the identity for
+`scale: "linear"` and log₁₀ for `scale: "log"`, and *u* = *s*(*v*),
+*uₖ* = *s*(*vₖ*).
+
+- Find *k* with *uₖ* ≤ *u* ≤ *uₖ₊₁* and set *t* = (*u* − *uₖ*) / (*uₖ₊₁* − *uₖ*).
+- `interpolation: "linear"`: output = (1 − *t*) · frameₖ + *t* · frameₖ₊₁,
+  evaluated per pixel in the colour space given by `blend_space`.
+- `interpolation: "nearest"`: output = frameₖ if *t* < 0.5, else frameₖ₊₁.
+- With a single stream, output = frame₀.
+
+A player's parameter slider SHOULD move uniformly in *u* (i.e. logarithmically
+for `scale: "log"`).
+
+## 6. Versioning
+
+- `0.x` — experimental; any change may break compatibility.
+- `1.0` — stable.
+- `1.x` — backwards-compatible additions only.
+- `2.0` — breaking changes, only with strong justification.
+
+Readers MUST reject files whose major version they do not support, and SHOULD
+open files with a newer minor version of a supported major version, ignoring
+unknown keys.
+
+## 7. Conformance checklist
+
+A file conforms to v0.1 when:
+
+1. it is a ZIP archive whose entries are all STORED and unencrypted;
+2. the first entry is `mimetype` with content `application/x-4dv` and no extra field;
+3. the second entry is `manifest.json` and it validates against §3;
+4. stream values are strictly increasing (and > 0 when `scale` is `log`);
+5. every stream path exists, its data starts on a 64-byte boundary, and the
+   stream satisfies §4.
+
+The reference tool `python3 -m fourdv validate FILE` checks all of these.

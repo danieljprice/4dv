@@ -1,0 +1,10 @@
+# source movies and generated files
+*.mp4
+*.4dv
+!player/Tests/FourDVKitTests/Fixtures/*.4dv
+# build products
+player/.build/
+player/build/
+__pycache__/
+*.egg-info/
+.DS_Store

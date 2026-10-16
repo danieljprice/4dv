@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:4dv:manifest:0.1",
+  "title": "4DV manifest v0.1",
+  "type": "object",
+  "required": ["format", "version", "time", "parameter", "video", "streams"],
+  "properties": {
+    "format": {"const": "4dv"},
+    "version": {"type": "string", "pattern": "^0\\.[0-9]+$"},
+    "time": {
+      "type": "object",
+      "required": ["frame_rate", "frame_count"],
+      "properties": {
+        "frame_rate": {"type": "number", "exclusiveMinimum": 0},
+        "frame_count": {"type": "integer", "minimum": 1},
+        "label": {"type": "string"},
+        "units": {"type": "string"},
+        "values": {"type": ["array", "null"], "items": {"type": "number"}}
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "required": ["name", "scale"],
+      "properties": {
+        "name": {"type": "string"},
+        "units": {"type": "string"},
+        "scale": {"enum": ["linear", "log"]},
+        "interpolation": {"enum": ["linear", "nearest"], "default": "linear"},
+        "blend_space": {"enum": ["display", "linear"], "default": "display"}
+      }
+    },
+    "video": {
+      "type": "object",
+      "required": ["width", "height", "codec"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "codec": {"enum": ["avc1", "hvc1", "av01"]},
+        "pix_fmt": {"type": "string"},
+        "color": {"type": "string"}
+      }
+    },
+    "streams": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "value", "encoding"],
+        "properties": {
+          "path": {"type": "string"},
+          "value": {"type": "number"},
+          "encoding": {"const": "full"}
+        }
+      }
+    },
+    "metadata": {"type": "object", "additionalProperties": {"type": "string"}}
+  }
+}
