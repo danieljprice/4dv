@@ -15,7 +15,7 @@ def cmd_pack(a):
                               ("author", a.author), ("description", a.description)) if v}
     poster = {"frame": int(a.poster[0]), "value": a.poster[1]} if a.poster else None
     pack(a.inputs, a.output, values, a.name, a.units, a.scale, a.interpolation,
-         reencode_streams=a.reencode, keyint=a.keyint, crf=a.crf, metadata=meta, poster=poster)
+         reencode_streams=a.reencode, codec=a.codec, keyint=a.keyint, crf=a.crf, metadata=meta, poster=poster)
     print(f"wrote {a.output}")
 
 
@@ -24,7 +24,7 @@ def cmd_synth(a):
     from .writer import write_4dv
     data = synth_array(a.frames, a.params, a.height, a.width)
     values = param_values(1.0, 100.0, a.params, "log")
-    write_4dv(a.output, data, values, a.fps, "synthetic", "arb", "log",
+    write_4dv(a.output, data, values, a.fps, "synthetic", "arb", "log", codec=a.codec,
               metadata={"title": "4DV synthetic test pattern",
                         "description": "F = frame index, P = stream index"})
     print(f"wrote {a.output}")
@@ -77,7 +77,9 @@ def main(argv=None):
                    help="evenly spaced values (in --scale) from LO to HI")
     p.add_argument("--reencode", action="store_true", help="re-encode with a short GOP")
     p.add_argument("--keyint", type=int, default=10)
-    p.add_argument("--crf", type=int, default=18)
+    p.add_argument("--codec", choices=("h264", "av1"), default="h264",
+                   help="codec for --reencode (h264 plays everywhere; av1 is ~20%% smaller)")
+    p.add_argument("--crf", type=int, help="quality (default: 18 for h264, 10 for av1)")
     p.add_argument("--poster", type=float, nargs=2, metavar=("FRAME", "VALUE"),
                    help="frame index and parameter value used for thumbnails")
     for k in ("title", "source", "author", "description"):
@@ -91,6 +93,7 @@ def main(argv=None):
     p.add_argument("--fps", type=float, default=10)
     p.add_argument("--width", type=int, default=640)
     p.add_argument("--height", type=int, default=360)
+    p.add_argument("--codec", choices=("h264", "av1"), default="h264")
     p.set_defaults(func=cmd_synth)
 
     p = sub.add_parser("info", help="summarise a .4dv")

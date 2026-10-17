@@ -134,6 +134,16 @@ class TestBundle(unittest.TestCase):
         self.assertTrue(any("STORED" in e for e in errs))
 
 
+class TestAV1(unittest.TestCase):
+    def test_av1_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "av1.4dv")
+            m = write_4dv(path, synth_array(NT, 2, 36, 66), [1, 2], 10, "p", codec="av1", log=quiet)
+            self.assertEqual(m.video.codec, "av01")
+            errs, _ = validate(path)
+            self.assertEqual(errs, [])
+
+
 class TestPadding(unittest.TestCase):
     def test_padding_for_all_offsets(self):
         """Alignment padding must work whatever the entry name length."""

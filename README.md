@@ -29,8 +29,11 @@ python3 -m fourdv validate out.4dv
 python3 -m fourdv info out.4dv
 ```
 
-`--reencode` re-encodes with a keyframe every 10 frames (H.264, CRF 18), which
-keeps seeking in time fast. From numpy:
+`--reencode` re-encodes with a keyframe every 10 frames, which keeps seeking in
+time fast. The default codec is H.264, which plays everywhere; `--codec av1` gives
+files about 20% smaller at equal quality and is royalty-free, but needs an AV1
+decoder (e.g. Safari only on M3-or-later Macs). See
+[experiments/RESULTS.md](experiments/RESULTS.md). From numpy:
 
 ```python
 from fourdv import write_4dv

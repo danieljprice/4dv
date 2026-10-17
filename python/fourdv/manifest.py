@@ -14,7 +14,7 @@ SCALES = ("linear", "log")
 INTERPOLATIONS = ("linear", "nearest")
 BLEND_SPACES = ("display", "linear")
 ENCODINGS = ("full",)
-CODECS = ("avc1", "hvc1", "av01")
+CODECS = ("avc1", "av01")
 
 
 @dataclass

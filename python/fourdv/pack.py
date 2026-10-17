@@ -9,17 +9,32 @@ from .manifest import Manifest, TimeAxis, ParameterAxis, VideoInfo, Stream
 from .probe import probe, mismatches
 
 
-def x264_args(keyint=10, crf=18):
-    """ffmpeg output options for a 4DV-friendly H.264 stream (short fixed GOP, faststart)."""
-    return ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
-            "-g", str(keyint), "-keyint_min", str(keyint), "-sc_threshold", "0",
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an"]
+# Stream encoders: (ffmpeg codec options, default CRF). The default CRFs give similar
+# quality (about 49 dB PSNR on the PDS 70 movies; see experiments/RESULTS.md), where
+# AV1 files are about 20% smaller. H.264 plays everywhere; AV1 is royalty-free but needs
+# a recent decoder (e.g. Safari only on Apple silicon with AV1 hardware, M3 or later).
+ENCODERS = {
+    "h264": (["-c:v", "libx264", "-preset", "medium", "-sc_threshold", "0"], 18),
+    "av1": (["-c:v", "libsvtav1", "-preset", "6"], 10),
+}
 
 
-def reencode(src, dst, keyint=10, crf=18):
-    """Re-encode src to dst with x264_args (keeps size and frame rate)."""
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src] + x264_args(keyint, crf) + [dst],
-                   check=True)
+# Environment for ffmpeg encodes: SVT-AV1 otherwise prints its configuration banner
+ENCODER_ENV = {**os.environ, "SVT_LOG": "1"}
+
+
+def encoder_args(codec="h264", keyint=10, crf=None):
+    """ffmpeg output options for a 4DV stream: fixed keyframe interval, faststart, no audio."""
+    opts, default_crf = ENCODERS[codec]
+    fixed_gop = ["-keyint_min", str(keyint)] if codec == "h264" else []
+    return opts + ["-crf", str(default_crf if crf is None else crf), "-g", str(keyint)] + fixed_gop \
+        + ["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an"]
+
+
+def reencode(src, dst, codec="h264", keyint=10, crf=None):
+    """Re-encode src to dst with encoder_args (keeps size and frame rate)."""
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src] + encoder_args(codec, keyint, crf)
+                   + [dst], check=True, env=ENCODER_ENV)
 
 
 def _number(x):
@@ -58,7 +73,7 @@ def keyframe_warnings(probes, fps):
 
 
 def pack(inputs, out, values, name, units="", scale="linear", interpolation="linear",
-         reencode_streams=False, keyint=10, crf=18, log=print, **manifest_kw):
+         reencode_streams=False, codec="h264", keyint=10, crf=None, log=print, **manifest_kw):
     """Validate inputs, optionally re-encode them, and write the .4dv bundle to out.
 
     inputs -- MP4 paths ordered by increasing parameter value
@@ -72,8 +87,8 @@ def pack(inputs, out, values, name, units="", scale="linear", interpolation="lin
             encoded = []
             for i, src in enumerate(inputs):
                 dst = os.path.join(tmp, f"{i:03d}.mp4")
-                log(f"re-encoding {src} (keyint={keyint}, crf={crf})")
-                reencode(src, dst, keyint, crf)
+                log(f"re-encoding {src} ({codec}, keyint={keyint})")
+                reencode(src, dst, codec, keyint, crf)
                 encoded.append(dst)
             inputs = encoded
         probes = [probe(f) for f in inputs]

@@ -115,7 +115,7 @@ Describes properties shared by all streams.
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `width`, `height` | integer | yes | Frame size in pixels. |
-| `codec` | string | yes | ISO-BMFF sample entry code: `avc1` (H.264), `hvc1` (HEVC) or `av01` (AV1). |
+| `codec` | string | yes | ISO-BMFF sample entry code: `avc1` (H.264) or `av01` (AV1); see §4.1. |
 | `pix_fmt` | string | no | e.g. `yuv420p`. |
 | `color` | string | no | Colour primaries / matrix, e.g. `bt709`. |
 
@@ -129,9 +129,8 @@ An array, ordered by strictly increasing `value`.
 | `value` | number | yes | Parameter value of this keyframe. |
 | `encoding` | string | yes | `"full"`: a self-contained video. |
 
-Encoding `"residual"` (a stream holding the difference from a `"base"` stream)
-is reserved for a future version. Readers MUST reject files that contain an
-encoding they do not implement.
+Other encodings may be defined by future versions. Readers MUST reject files
+that contain an encoding they do not implement.
 
 ### 3.6 `poster`
 
@@ -156,7 +155,21 @@ Every stream MUST:
 - be constant frame rate at `time.frame_rate`, with exactly `time.frame_count`
   frames, where frame *i* has presentation time *i* / `frame_rate`.
 
-Frame *i* of every stream depicts the same instant of time. Streams SHOULD
+Frame *i* of every stream depicts the same instant of time.
+
+### 4.1 Codecs
+
+The format is meant to be playable on every platform without licensing
+agreements:
+
+- `avc1` (H.264, 8-bit 4:2:0) is the baseline. Every reader MUST support it,
+  and writers SHOULD use it unless they know their readers support AV1. H.264
+  decoders are part of every major operating system and browser.
+- `av01` (AV1, 8-bit 4:2:0) is royalty-free and gives files about 20% smaller
+  at equal quality. Readers SHOULD support it. Not every platform can play AV1
+  yet; Safari, for example, needs AV1 hardware.
+- HEVC is deliberately not allowed: decoding it can require patent licences, and
+  it is not available everywhere (for example in all browsers on Linux). Streams SHOULD
 have a keyframe interval of at most one second so that seeking in time is
 fast, and SHOULD place the `moov` box before `mdat` ("faststart").
 

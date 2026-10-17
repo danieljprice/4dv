@@ -35,7 +35,7 @@
       "properties": {
         "width": {"type": "integer", "minimum": 1},
         "height": {"type": "integer", "minimum": 1},
-        "codec": {"enum": ["avc1", "hvc1", "av01"]},
+        "codec": {"enum": ["avc1", "av01"]},
         "pix_fmt": {"type": "string"},
         "color": {"type": "string"}
       }

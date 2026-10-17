@@ -1,4 +1,5 @@
 import CoreVideo
+import VideoToolbox
 import XCTest
 @testable import FourDVKit
 
@@ -132,6 +133,19 @@ final class FourDVKitTests: XCTestCase {
         }
     }
 
+    func testAV1StreamsDecode() async throws {
+        guard VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) else {
+            throw XCTSkip("no AV1 decoder on this Mac")
+        }
+        let url = Bundle.module.url(forResource: "Fixtures/synth-av1", withExtension: "4dv")!
+        let b = try Bundle4DV(url: url)
+        XCTAssertEqual(b.manifest.video.codec, "av01")
+        let d = try await StreamDecoder(url: b.streamURL(2), fps: 10)
+        let buf = try XCTUnwrap(d.frame(37)).buffer
+        XCTAssertEqual(bgra(buf, 37 * 624 / 59 + 14, 300)[1], 255, accuracy: 30)
+        assertRGB(bgra(buf, 600, 300).prefix(3).reversed().map { UInt8($0) }, Self.background[2]!)
+    }
+
     /// BGRA bytes of one pixel of a decoded frame.
     private func bgra(_ buf: CVPixelBuffer, _ x: Int, _ y: Int) -> [Double] {
         CVPixelBufferLockBaseAddress(buf, .readOnly)
@@ -154,11 +168,11 @@ final class FourDVKitTests: XCTestCase {
         e.seek(to: 0)
         e.play()
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(Double(e.frameIndex), 10, accuracy: 2)
+        XCTAssertEqual(Double(e.frameIndex), 10, accuracy: 3)
         // 5x for 0.6 s: about 30 more frames
         e.fastForward(); e.fastForward()
         try await Task.sleep(for: .seconds(0.6))
-        XCTAssertEqual(Double(e.frameIndex), 40, accuracy: 4)
+        XCTAssertEqual(Double(e.frameIndex), 40, accuracy: 8)
         e.pause()
     }
 

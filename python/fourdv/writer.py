@@ -5,7 +5,7 @@ import tempfile
 
 import numpy as np
 
-from .pack import pack, x264_args
+from .pack import pack, encoder_args, ENCODER_ENV
 
 
 def to_rgb(frame, vmin, vmax, cmap=None, log=False):
@@ -28,7 +28,7 @@ def to_rgb(frame, vmin, vmax, cmap=None, log=False):
     return (rgb * 255 + 0.5).astype(np.uint8)
 
 
-def encode_frames(frames, dst, fps, keyint=10, crf=18):
+def encode_frames(frames, dst, fps, codec="h264", keyint=10, crf=None):
     """Pipe an iterable of uint8 (y, x, 3) RGB frames through ffmpeg into an MP4."""
     frames = iter(frames)
     first = next(frames)
@@ -37,8 +37,9 @@ def encode_frames(frames, dst, fps, keyint=10, crf=18):
            "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
            # yuv420p needs even dimensions: pad odd sizes by one pixel
            "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-colorspace", "bt709",
-           "-color_primaries", "bt709", "-color_trc", "bt709"] + x264_args(keyint, crf) + [dst]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+           "-color_primaries", "bt709", "-color_trc", "bt709"]
+    cmd += encoder_args(codec, keyint, crf) + [dst]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, env=ENCODER_ENV)
     try:
         proc.stdin.write(np.ascontiguousarray(first).tobytes())
         for f in frames:
@@ -50,7 +51,7 @@ def encode_frames(frames, dst, fps, keyint=10, crf=18):
 
 
 def write_4dv(path, data, param_values, fps, name, units="", scale="linear",
-              vmin=None, vmax=None, cmap=None, log_norm=False, keyint=10, crf=18,
+              vmin=None, vmax=None, cmap=None, log_norm=False, codec="h264", keyint=10, crf=None,
               log=print, **pack_kw):
     """Encode data[t, p] frames into one stream per parameter value and bundle them.
 
@@ -76,6 +77,6 @@ def write_4dv(path, data, param_values, fps, name, units="", scale="linear",
         for p in range(data.shape[1]):
             dst = os.path.join(tmp, f"{p:03d}.mp4")
             log(f"encoding stream {p + 1}/{data.shape[1]}")
-            encode_frames(frames(p), dst, fps, keyint, crf)
+            encode_frames(frames(p), dst, fps, codec, keyint, crf)
             files.append(dst)
         return pack(files, path, param_values, name, units, scale, log=log, **pack_kw)
