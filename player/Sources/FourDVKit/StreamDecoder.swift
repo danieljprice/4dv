@@ -59,8 +59,10 @@ public final class StreamDecoder {
         out.alwaysCopiesSampleData = false
         guard r.canAdd(out) else { return }
         r.add(out)
-        // Start half a frame early so rounding never skips the requested frame.
-        let start = max(0, (Double(index) - 0.5) / fps)
+        // Start a quarter frame into the requested frame. Starting earlier would include
+        // the tail of the previous frame, whose timestamp AVAssetReader clips to the
+        // range start, so it would be mistaken for the requested frame.
+        let start = (Double(index) + 0.25) / fps
         r.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600_000),
                                   duration: .positiveInfinity)
         guard r.startReading() else { return }

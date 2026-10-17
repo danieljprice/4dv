@@ -30,7 +30,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var engine: PlaybackEngine?
     @Published var errorMessage: String?
     let renderer = BlendRenderer()
-    weak var metalView: MTKView? { didSet { dbg("metalView set \(String(describing: metalView))"); hookDisplay() } }
+    /// The player's Metal view; once it is in its window, size the window to the movie.
+    weak var metalView: MTKView? {
+        didSet { DispatchQueue.main.async { self.fitWindowToVideo() } }
+    }
 
     var title: String { engine?.bundle.url.lastPathComponent ?? "4DV Player" }
 
@@ -43,7 +46,6 @@ final class AppModel: ObservableObject {
                 let old = engine
                 engine = try await PlaybackEngine.open(url, renderer: renderer)
                 old?.bundle.removeTemporaryFiles()
-                hookDisplay()
                 fitWindowToVideo()
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
             } catch {
@@ -57,15 +59,6 @@ final class AppModel: ObservableObject {
         panel.allowedContentTypes = [UTType(filenameExtension: "4dv") ?? .data]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url { open(url) }
-    }
-
-    /// Redraw the Metal view whenever the engine has new frames.
-    /// Draws explicitly: setNeedsDisplay alone never triggers a draw when the window
-    /// was created before launch finished (e.g. opening a file from Finder).
-    private func hookDisplay() {
-        dbg("hookDisplay engine=\(engine != nil) view=\(metalView != nil)")
-        engine?.onDisplay = { [weak self] in self?.metalView?.draw() }
-        metalView?.draw()
     }
 
     /// Size the window to the movie, as QuickTime does: actual size (1 pixel per
@@ -87,16 +80,20 @@ final class AppModel: ObservableObject {
                         animate: window.isVisible)
     }
 
-    /// Keyboard shortcuts; returns true if the key was handled.
+    /// QuickTime Player keyboard shortcuts (plus ↑ ↓ for the parameter); returns true if handled.
     func handleKey(_ event: NSEvent) -> Bool {
-        guard let e = engine, event.modifierFlags.intersection([.command, .control, .option]).isEmpty
-        else { return false }
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard let e = engine, mods.isEmpty || mods == .option else { return false }
+        let option = mods == .option
         switch event.keyCode {
-        case 49: e.togglePlay()          // space
-        case 123: e.step(frames: -1)     // left arrow
-        case 124: e.step(frames: 1)      // right arrow
-        case 125: e.step(streams: -1)    // down arrow
-        case 126: e.step(streams: 1)     // up arrow
+        case 49 where !option: e.togglePlay()                               // space
+        case 38 where !option: e.rewind()                                   // J
+        case 40 where !option: e.pause()                                    // K
+        case 37 where !option: e.isPlaying && e.rate > 0 ? e.fastForward() : e.play()   // L
+        case 123: option ? e.seek(to: 0) : e.step(frames: -1)               // ⌥← start, ← back a frame
+        case 124: option ? e.seek(to: e.frameCount - 1) : e.step(frames: 1) // ⌥→ end, → forward a frame
+        case 125 where !option: e.step(streams: -1)                         // ↓ previous parameter stream
+        case 126 where !option: e.step(streams: 1)                          // ↑ next parameter stream
         default: return false
         }
         return true

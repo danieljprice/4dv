@@ -1,5 +1,6 @@
 import Combine
 import CoreVideo
+import QuartzCore
 import Foundation
 
 /// Playback state for one .4dv file: time position, parameter position and the
@@ -19,6 +20,8 @@ public final class PlaybackEngine: ObservableObject {
     @Published public var paramU: Double { didSet { redraw() } }
     @Published public private(set) var isPlaying = false
     @Published public var loop = true
+    /// Playback speed while playing: 1 is normal, negative plays backwards.
+    @Published public private(set) var rate = 1.0
     /// Wall-clock time of the last decode, for diagnostics.
     @Published public private(set) var decodeMillis = 0.0
 
@@ -28,13 +31,17 @@ public final class PlaybackEngine: ObservableObject {
     private let decoder: FrameDecoder
     private var buffers: [CVPixelBuffer?] = []
     private var timer: Timer?
+    /// Play clock: frame shown at a host time; the frame due later follows from rate and fps.
+    private var anchor: (frame: Int, time: CFTimeInterval) = (0, 0)
+    /// Most recently requested frame (frameIndex catches up when it is decoded).
+    private var requested = 0
     private let logTiming = ProcessInfo.processInfo.environment["FOURDV_TIMING"] != nil
 
     public static func open(_ url: URL, renderer: BlendRenderer) async throws -> PlaybackEngine {
         let bundle = try Bundle4DV(url: url)
         let fps = bundle.manifest.time.frameRate
         var streams: [StreamDecoder] = []
-        for u in bundle.streamURLs { streams.append(try await StreamDecoder(url: u, fps: fps)) }
+        for u in try bundle.allStreamURLs() { streams.append(try await StreamDecoder(url: u, fps: fps)) }
         return PlaybackEngine(bundle: bundle, streams: streams, renderer: renderer)
     }
 
@@ -61,34 +68,60 @@ public final class PlaybackEngine: ObservableObject {
 
     // MARK: controls
 
+    /// Scan speeds stepped through by repeated fast-forward / rewind (as in QuickTime).
+    public static let scanRates: [Double] = [2, 5, 10, 30, 60]
+
     public func togglePlay() { isPlaying ? pause() : play() }
 
-    public func play() {
-        guard !isPlaying else { return }
-        if frameIndex >= frameCount - 1 && !loop { seek(to: 0) }
+    /// Play at `rate` times normal speed; negative rates play backwards.
+    public func play(rate r: Double = 1) {
+        if !isPlaying && r > 0 && requested >= frameCount - 1 && !loop { requestFrame(0) }
+        rate = r
+        anchor = (requested, CACurrentMediaTime())
         isPlaying = true
-        let t = Timer(timeInterval: 1 / manifest.time.frameRate, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+        if timer == nil {
+            // Tick faster than the frame rate; the clock decides which frame is due.
+            let t = Timer(timeInterval: 1 / max(60, manifest.time.frameRate), repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
         }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-        decoder.request(frameIndex, prefetch: true)
+        requestFrame(requested)
     }
 
     public func pause() {
         isPlaying = false
+        rate = 1
         timer?.invalidate()
         timer = nil
     }
 
+    /// Scan forward, faster with each call: 2x, 5x, 10x, 30x, 60x.
+    public func fastForward() {
+        play(rate: Self.nextScanRate(after: isPlaying && rate > 1 ? rate : nil))
+    }
+
+    /// Scan backwards, faster with each call.
+    public func rewind() {
+        play(rate: -Self.nextScanRate(after: isPlaying && rate < 0 ? -rate : nil))
+    }
+
+    static func nextScanRate(after r: Double?) -> Double {
+        guard let r else { return scanRates[0] }
+        return scanRates.first { $0 > r } ?? scanRates.last!
+    }
+
     public func seek(to index: Int) {
-        decoder.request(min(max(index, 0), frameCount - 1), prefetch: isPlaying)
+        let i = min(max(index, 0), frameCount - 1)
+        requestFrame(i)
+        if isPlaying { anchor = (i, CACurrentMediaTime()) }
     }
 
     /// Step the time axis by `delta` frames (pauses playback).
     public func step(frames delta: Int) {
         pause()
-        seek(to: frameIndex + delta)
+        seek(to: requested + delta)
     }
 
     /// Move the parameter to the neighbouring keyframe stream.
@@ -99,13 +132,27 @@ public final class PlaybackEngine: ObservableObject {
 
     // MARK: internals
 
+    /// Show the frame due now according to the play clock (frames are dropped if
+    /// decoding falls behind, rather than slowing playback down).
     private func tick() {
-        var next = frameIndex + 1
-        if next >= frameCount {
-            guard loop else { pause(); return }
-            next = 0
+        let elapsed = CACurrentMediaTime() - anchor.time
+        var target = anchor.frame + Int((elapsed * manifest.time.frameRate * rate).rounded(.down))
+        if target >= frameCount || target < 0 {
+            guard loop else {
+                requestFrame(min(max(target, 0), frameCount - 1))
+                pause()
+                return
+            }
+            target = target < 0 ? frameCount - 1 : 0
+            anchor = (target, CACurrentMediaTime())
         }
-        decoder.request(next, prefetch: true)
+        if target != requested { requestFrame(target) }
+    }
+
+    /// Ask the decoder for frame i; prefetch the next frame during normal playback.
+    private func requestFrame(_ i: Int) {
+        requested = i
+        decoder.request(i, prefetch: isPlaying && rate == 1)
     }
 
     private func received(_ set: FrameDecoder.FrameSet) {

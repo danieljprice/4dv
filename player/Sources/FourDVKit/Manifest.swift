@@ -59,12 +59,19 @@ public struct Manifest: Decodable {
         public let encoding: String
     }
 
+    /// Frame and parameter value used for still images (spec section 3.6).
+    public struct Poster: Decodable {
+        public let frame: Int
+        public let value: Double
+    }
+
     public let format: String
     public let version: String
     public let time: Time
     public let parameter: Parameter
     public let video: Video
     public let streams: [Stream]
+    public let poster: Poster?
     public let metadata: [String: String]?
 
     public enum ManifestError: Error, CustomStringConvertible {

@@ -53,6 +53,14 @@
         }
       }
     },
+    "poster": {
+      "type": "object",
+      "required": ["frame", "value"],
+      "properties": {
+        "frame": {"type": "integer", "minimum": 0},
+        "value": {"type": "number"}
+      }
+    },
     "metadata": {"type": "object", "additionalProperties": {"type": "string"}}
   }
 }

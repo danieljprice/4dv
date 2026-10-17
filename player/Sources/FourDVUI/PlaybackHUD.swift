@@ -12,8 +12,16 @@ struct PlaybackHUD: View {
     @State private var visible = true
     @State private var overPanel = false
     @State private var hideTask: Task<Void, Never>?
+    @State private var resumeAfterScrub = false
 
     private static let idleSeconds = 2.5
+    /// Width of the slots either side of the transport buttons (keeps play centred).
+    private static let sideWidth: CGFloat = 34
+
+    private var rateLabel: String {
+        guard engine.isPlaying, engine.rate != 1 else { return "" }
+        return (engine.rate < 0 ? "−" : "") + "\(Int(abs(engine.rate)))×"
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -40,22 +48,19 @@ struct PlaybackHUD: View {
             HStack(spacing: 22) {
                 hudButton(engine.loop ? "repeat.circle.fill" : "repeat", size: 15,
                           help: "Loop", active: engine.loop) { engine.loop.toggle() }
-                hudButton("backward.frame.fill", size: 17, help: "Previous frame (←)") {
-                    engine.step(frames: -1)
-                }
+                    .frame(width: Self.sideWidth)
+                hudButton("backward.fill", size: 19, help: "Rewind (J)", action: engine.rewind)
                 PlayButton(isPlaying: engine.isPlaying, action: engine.togglePlay)
-                hudButton("forward.frame.fill", size: 17, help: "Next frame (→)") {
-                    engine.step(frames: 1)
-                }
-                Text("\(engine.frameIndex + 1)/\(engine.frameCount)")
-                    .font(.caption)
+                hudButton("forward.fill", size: 19, help: "Fast forward (L)", action: engine.fastForward)
+                // scan speed, shown while rewinding or fast-forwarding
+                Text(rateLabel)
+                    .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 52, alignment: .trailing)
-                    .help("Frame")
+                    .frame(width: Self.sideWidth)
             }
             HStack(spacing: 8) {
                 Text(clock(elapsed))
-                ProgressLine(fraction: progress)
+                Timeline(fraction: progress, onScrub: scrub, onScrubEnd: endScrub)
                 Text("-" + clock(duration - elapsed))
             }
             .font(.caption.monospacedDigit())
@@ -93,6 +98,22 @@ struct PlaybackHUD: View {
     private func clock(_ t: Double) -> String {
         let t = max(t, 0)
         return String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60))
+    }
+
+    // MARK: scrubbing
+
+    /// Seek to a timeline fraction; playback pauses while the user drags.
+    private func scrub(_ fraction: Double) {
+        if engine.isPlaying {
+            resumeAfterScrub = true
+            engine.pause()
+        }
+        engine.seek(to: Int((fraction * Double(engine.frameCount - 1)).rounded()))
+    }
+
+    private func endScrub() {
+        if resumeAfterScrub { engine.play() }
+        resumeAfterScrub = false
     }
 
     // MARK: show / hide
@@ -166,18 +187,49 @@ struct PlayButton: View {
     }
 }
 
-/// Thin, display-only playback position line (QuickTime style).
-struct ProgressLine: View {
+/// QuickTime-style timeline: a thin bar that thickens and shows a playhead on hover;
+/// click to jump, drag to scrub.
+struct Timeline: View {
     let fraction: Double
+    let onScrub: (Double) -> Void
+    let onScrubEnd: () -> Void
+    @State private var hovering = false
+    /// Position under the pointer while dragging, shown ahead of the decoded frame.
+    @State private var dragFraction: Double?
 
     var body: some View {
         GeometryReader { geo in
+            let f = min(max(dragFraction ?? fraction, 0), 1)
+            let active = hovering || dragFraction != nil
+            let thickness: CGFloat = active ? 6 : 3
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.25))
+                    .frame(height: thickness)
                 Capsule().fill(.white.opacity(0.85))
-                    .frame(width: max(3, geo.size.width * fraction))
+                    .frame(width: max(thickness, geo.size.width * f), height: thickness)
+                if active {
+                    Circle().fill(.white)
+                        .frame(width: 12, height: 12)
+                        .shadow(color: .black.opacity(0.3), radius: 2)
+                        .offset(x: geo.size.width * f - 6)
+                }
             }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    let x = min(max(g.location.x / max(geo.size.width, 1), 0), 1)
+                    dragFraction = x
+                    onScrub(x)
+                }
+                .onEnded { _ in
+                    dragFraction = nil
+                    onScrubEnd()
+                })
+            .animation(.easeOut(duration: 0.12), value: active)
         }
-        .frame(height: 3)
+        .frame(height: 16)   // generous hit area around the thin bar
+        .onHover { hovering = $0 }
+        .help("Drag to scrub")
     }
 }

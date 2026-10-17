@@ -21,8 +21,55 @@ final class FourDVKitTests: XCTestCase {
         XCTAssertEqual(b.manifest.time.frameCount, 60)
         XCTAssertEqual(b.manifest.video.width, 640)
         XCTAssertEqual(b.manifest.parameter.scale, .log)
-        XCTAssertEqual(b.streamURLs.count, 5)
-        XCTAssertTrue(b.streamURLs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertNil(b.manifest.poster)
+    }
+
+    func testStreamsAreExtractedLazily() throws {
+        let b = try Bundle4DV(url: fixture)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.tempDir.path))
+        let u = try b.streamURL(3)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: b.tempDir.path), ["003.mp4"])
+        XCTAssertEqual(try b.streamURL(3), u)
+        XCTAssertEqual(try b.allStreamURLs().count, 5)
+        b.removeTemporaryFiles()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.tempDir.path))
+    }
+
+    func testPosterDefaultsToMiddleFrameOfMiddleStream() async throws {
+        let b = try Bundle4DV(url: fixture)
+        XCTAssertEqual(Poster.frame(of: b.manifest), 30)
+        XCTAssertEqual(b.axis.bracket(u: Poster.u(of: b)).lower, 2)
+        let image = try await Poster.image(of: b)
+        XCTAssertEqual([image.width, image.height], [640, 360])
+        assertRGB(pixel(image, 600, 300), Self.background[2]!)
+    }
+
+    func testPosterBetweenStreamsIsBlended() async throws {
+        let b = try Bundle4DV(url: fixture)
+        let image = try await Poster.image(of: b, frame: 37, u: (b.axis.us[1] + b.axis.us[2]) / 2)
+        assertRGB(pixel(image, 600, 300), zip(Self.background[1]!, Self.background[2]!).map { ($0 + $1) / 2 })
+    }
+
+    func testManifestDecodesPoster() throws {
+        let json = """
+        {"format":"4dv","version":"0.1","time":{"frame_rate":10,"frame_count":20},
+         "parameter":{"name":"p"},"video":{"width":2,"height":2,"codec":"avc1"},
+         "streams":[{"path":"a","value":1,"encoding":"full"},{"path":"b","value":2,"encoding":"full"}],
+         "poster":{"frame":7,"value":1.5}}
+        """
+        let m = try Manifest.parse(Data(json.utf8))
+        XCTAssertEqual(m.poster?.frame, 7)
+        XCTAssertEqual(Poster.frame(of: m), 7)
+    }
+
+    /// RGB of one pixel of a CGImage (rendered into a known RGBA layout).
+    private func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [UInt8] {
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+        return Array(px[0..<3])
     }
 
     func testManifestRejectsUnknownEncodingAndVersion() {
@@ -61,7 +108,7 @@ final class FourDVKitTests: XCTestCase {
 
     func testDecoderSeeksToExactFrames() async throws {
         let b = try Bundle4DV(url: fixture)
-        let d = try await StreamDecoder(url: b.streamURLs[2], fps: 10)
+        let d = try await StreamDecoder(url: b.streamURL(2), fps: 10)
         // forward, backwards across a keyframe boundary, small forward skip, then far jump
         for i in [0, 1, 37, 5, 8, 59] {
             let f = try XCTUnwrap(d.frame(i), "frame \(i)")
@@ -71,12 +118,56 @@ final class FourDVKitTests: XCTestCase {
         XCTAssertNil(d.frame(60))
     }
 
+    func testSeekReturnsTheRequestedPicture() async throws {
+        // The white bar sweeps right with time: frame t covers x in [t*624/59, +16).
+        // Pixels just inside each frame's bar and just inside the previous frame's
+        // bar tell neighbouring frames apart.
+        let b = try Bundle4DV(url: fixture)
+        for i in [1, 30, 37, 8] {
+            let d = try await StreamDecoder(url: b.streamURL(2), fps: 10)   // fresh: forces a seek
+            let buf = try XCTUnwrap(d.frame(i)).buffer
+            let x0 = i * 624 / 59
+            XCTAssertEqual(bgra(buf, x0 + 14, 300)[1], 255, accuracy: 30, "frame \(i) bar")
+            XCTAssertNotEqual(bgra(buf, x0 - 4, 300)[1], 255, "frame \(i) shows previous frame")
+        }
+    }
+
+    /// BGRA bytes of one pixel of a decoded frame.
+    private func bgra(_ buf: CVPixelBuffer, _ x: Int, _ y: Int) -> [Double] {
+        CVPixelBufferLockBaseAddress(buf, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buf, .readOnly) }
+        let p = CVPixelBufferGetBaseAddress(buf)!.assumingMemoryBound(to: UInt8.self)
+            .advanced(by: y * CVPixelBufferGetBytesPerRow(buf) + x * 4)
+        return (0..<4).map { Double(p[$0]) }
+    }
+
+    @MainActor
+    func testScanRatesAndClockPlayback() async throws {
+        let e = try await PlaybackEngine.open(fixture, renderer: XCTUnwrap(BlendRenderer()))
+        // repeated fast-forward / rewind step through the QuickTime scan speeds
+        e.fastForward(); XCTAssertEqual(e.rate, 2)
+        e.fastForward(); XCTAssertEqual(e.rate, 5)
+        e.rewind(); XCTAssertEqual(e.rate, -2)
+        e.togglePlay(); XCTAssertFalse(e.isPlaying); XCTAssertEqual(e.rate, 1)
+
+        // 10 fps at 1x: about 10 frames per second of wall-clock time
+        e.seek(to: 0)
+        e.play()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(Double(e.frameIndex), 10, accuracy: 2)
+        // 5x for 0.6 s: about 30 more frames
+        e.fastForward(); e.fastForward()
+        try await Task.sleep(for: .seconds(0.6))
+        XCTAssertEqual(Double(e.frameIndex), 40, accuracy: 4)
+        e.pause()
+    }
+
     // Background colour identifies the stream: hsv(p/5, 0.6, 0.55) in RGB
     static let background: [Int: [Double]] = [1: [123, 140, 56], 2: [56, 140, 89]]
 
     func testDecodedPixelsMatchStream() async throws {
         let b = try Bundle4DV(url: fixture)
-        let d = try await StreamDecoder(url: b.streamURLs[2], fps: 10)
+        let d = try await StreamDecoder(url: b.streamURL(2), fps: 10)
         let buf = try XCTUnwrap(d.frame(37)).buffer
         CVPixelBufferLockBaseAddress(buf, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buf, .readOnly) }
@@ -87,8 +178,8 @@ final class FourDVKitTests: XCTestCase {
 
     func testGPUBlendIsHalfwayBetweenStreams() async throws {
         let b = try Bundle4DV(url: fixture)
-        let d1 = try await StreamDecoder(url: b.streamURLs[1], fps: 10)
-        let d2 = try await StreamDecoder(url: b.streamURLs[2], fps: 10)
+        let d1 = try await StreamDecoder(url: b.streamURL(1), fps: 10)
+        let d2 = try await StreamDecoder(url: b.streamURL(2), fps: 10)
         let r = try XCTUnwrap(BlendRenderer())
         r.show(d1.frame(37)?.buffer, d2.frame(37)?.buffer, t: 0.5, linearLight: false)
         let tex = try XCTUnwrap(r.renderOffscreen(width: 640, height: 360))
@@ -112,7 +203,7 @@ final class BenchmarkTests: XCTestCase {
         let b = try Bundle4DV(url: URL(fileURLWithPath: path))
         let fps = b.manifest.time.frameRate, n = b.manifest.time.frameCount
         var streams: [StreamDecoder] = []
-        for u in b.streamURLs { streams.append(try await StreamDecoder(url: u, fps: fps)) }
+        for u in try b.allStreamURLs() { streams.append(try await StreamDecoder(url: u, fps: fps)) }
         let decoder = FrameDecoder(streams: streams)
 
         // Request one frame and return its decode time, checking every stream delivered it.

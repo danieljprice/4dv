@@ -51,10 +51,20 @@ scripts/make_app.sh --install      # builds 4DV Player into ~/Applications, regi
 swift run FourDVPlayer ../examples/synth.4dv   # or run straight from the package
 ```
 
-Controls: space plays/pauses, ← → step one frame, ↑ ↓ step one parameter
-stream; drag-and-drop or ⌘O opens a file. Set `FOURDV_TIMING=1` to log decode
+Controls follow QuickTime Player: space plays/pauses; ⏪ ⏩ (or J / L) scan
+backwards/forwards, faster with each press (2×–60×), K pauses; ← → step one
+frame, ⌥← ⌥→ jump to the start/end; drag the timeline to scrub. ↑ ↓ step one
+parameter stream. Drag-and-drop or ⌘O opens a file. Set `FOURDV_TIMING=1` to log decode
 times, `FOURDV_DEBUG=1` to log view set-up and draws (`=2` also reads back a pixel
 of each drawn frame). For the installed app: `open --env FOURDV_DEBUG=1 --stderr log.txt file.4dv`.
+
+The app bundles two Quick Look extensions, registered by `make_app.sh --install`:
+Finder thumbnails (the manifest's `poster` frame, or the middle frame of the middle
+stream) and an interactive, autoplaying preview for the space bar and Finder's
+preview pane. If Finder does not pick them up, check
+`pluginkit -m -A -v -i org.open4dv.player.preview` (and `.thumbnail`), enable
+them under System Settings ▸ General ▸ Login Items & Extensions ▸ Quick Look, and
+run `qlmanage -r cache`. `qlmanage -x -t -o /tmp file.4dv` renders a thumbnail.
 
 Tests: `swift test` (needs Xcode's toolchain, e.g.
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`).

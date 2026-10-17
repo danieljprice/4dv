@@ -13,8 +13,9 @@ def cmd_pack(a):
     values = a.values or param_values(a.range[0], a.range[1], len(a.inputs), a.scale)
     meta = {k: v for k, v in (("title", a.title), ("source", a.source),
                               ("author", a.author), ("description", a.description)) if v}
+    poster = {"frame": int(a.poster[0]), "value": a.poster[1]} if a.poster else None
     pack(a.inputs, a.output, values, a.name, a.units, a.scale, a.interpolation,
-         reencode_streams=a.reencode, keyint=a.keyint, crf=a.crf, metadata=meta)
+         reencode_streams=a.reencode, keyint=a.keyint, crf=a.crf, metadata=meta, poster=poster)
     print(f"wrote {a.output}")
 
 
@@ -77,6 +78,8 @@ def main(argv=None):
     p.add_argument("--reencode", action="store_true", help="re-encode with a short GOP")
     p.add_argument("--keyint", type=int, default=10)
     p.add_argument("--crf", type=int, default=18)
+    p.add_argument("--poster", type=float, nargs=2, metavar=("FRAME", "VALUE"),
+                   help="frame index and parameter value used for thumbnails")
     for k in ("title", "source", "author", "description"):
         p.add_argument(f"--{k}")
     p.set_defaults(func=cmd_pack)

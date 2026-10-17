@@ -85,6 +85,7 @@ A machine-readable JSON Schema is in [`manifest.schema.json`](manifest.schema.js
 | `parameter` | object | yes | §3.3 |
 | `video` | object | yes | §3.4 |
 | `streams` | array | yes | §3.5, at least one entry. |
+| `poster` | object | no | §3.6 |
 | `metadata` | object | no | Free-form descriptive strings. |
 
 ### 3.2 `time`
@@ -131,6 +132,20 @@ An array, ordered by strictly increasing `value`.
 Encoding `"residual"` (a stream holding the difference from a `"base"` stream)
 is reserved for a future version. Readers MUST reject files that contain an
 encoding they do not implement.
+
+### 3.6 `poster`
+
+The frame shown when a still image of the file is needed (file-browser
+thumbnails, the player before playback starts), analogous to a QuickTime poster
+frame.
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `frame` | integer | yes | Time index, 0 ≤ `frame` < `time.frame_count`. |
+| `value` | number | yes | Parameter value, within the range of the stream values; blended as in §5 when between streams. |
+
+When `poster` is absent, readers use the middle frame (`frame_count` / 2,
+rounded down) of the middle stream (index N / 2, rounded down).
 
 ## 4. Stream requirements
 

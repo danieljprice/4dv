@@ -58,14 +58,15 @@ class Manifest:
     video: VideoInfo
     streams: List[Stream]
     metadata: dict = field(default_factory=dict)
+    poster: Optional[dict] = None   # {"frame": int, "value": float}; see spec 3.6
     format: str = FORMAT
     version: str = VERSION
 
     def to_dict(self):
         """Return the manifest as a plain dict, keys in spec order."""
         d = asdict(self)
-        order = ("format", "version", "time", "parameter", "video", "streams", "metadata")
-        return {k: d[k] for k in order}
+        order = ("format", "version", "time", "parameter", "video", "streams", "poster", "metadata")
+        return {k: d[k] for k in order if not (k == "poster" and d[k] is None)}
 
     def to_json(self):
         return json.dumps(self.to_dict(), indent=2, ensure_ascii=False)
@@ -82,6 +83,7 @@ class Manifest:
             video=pick(VideoInfo, d["video"]),
             streams=[pick(Stream, s) for s in d["streams"]],
             metadata=d.get("metadata", {}) or {},
+            poster=d.get("poster"),
             format=d.get("format", ""),
             version=d.get("version", ""),
         )
@@ -121,6 +123,19 @@ class Manifest:
             errs += _check_choice(f"encoding of {s.path}", s.encoding, ENCODINGS)
         if len({s.path for s in self.streams}) != len(self.streams):
             errs.append("stream paths must be unique")
+        errs += self._poster_errors(values)
+        return errs
+
+    def _poster_errors(self, values):
+        """Check the optional poster frame against the time and parameter ranges."""
+        if self.poster is None:
+            return []
+        f, v = self.poster.get("frame"), self.poster.get("value")
+        errs = []
+        if not (isinstance(f, int) and 0 <= f < self.time.frame_count):
+            errs.append(f"poster.frame must be an integer in [0, {self.time.frame_count})")
+        if not isinstance(v, (int, float)) or (values and not values[0] <= v <= values[-1]):
+            errs.append("poster.value must lie within the stream values")
         return errs
 
 

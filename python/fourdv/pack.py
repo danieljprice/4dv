@@ -28,7 +28,8 @@ def _number(x):
 
 
 def build_manifest(info, values, name, units="", scale="linear", interpolation="linear",
-                   time_values=None, time_label="time", time_units="s", metadata=None):
+                   time_values=None, time_label="time", time_units="s", metadata=None,
+                   poster=None):
     """Manifest for len(values) streams whose common properties are given by a probe dict."""
     meta = {"created": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     meta.update(metadata or {})
@@ -40,6 +41,7 @@ def build_manifest(info, values, name, units="", scale="linear", interpolation="
                         pix_fmt=info["pix_fmt"] or "yuv420p"),
         streams=[Stream(path=f"streams/{i:03d}.mp4", value=float(v)) for i, v in enumerate(values)],
         metadata=meta,
+        poster=poster,
     )
 
 

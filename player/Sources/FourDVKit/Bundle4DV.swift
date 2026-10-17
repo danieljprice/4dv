@@ -1,18 +1,20 @@
 import Foundation
 
-/// An opened .4dv file: its manifest plus a local MP4 file for every stream.
+/// An opened .4dv file: its manifest, with each stream available as a local MP4 file.
 ///
-/// Streams are copied out of the archive into a private temporary directory,
-/// which is removed when the bundle is released.
+/// Streams are copied out of the archive on first use into a private temporary
+/// directory, which is removed when the bundle is released.
 public final class Bundle4DV {
     public static let mimetype = "application/x-4dv"
 
     public let url: URL
     public let manifest: Manifest
     public let axis: ParameterAxis
-    /// Local MP4 file for each manifest stream, same order.
-    public let streamURLs: [URL]
-    private let tempDir: URL
+    let tempDir: URL
+    private let data: Data          // memory-mapped archive
+    private let zip: ZipIndex
+    private var extracted: [Int: URL] = [:]
+    private let lock = NSLock()
 
     public enum BundleError: Error, CustomStringConvertible {
         case notA4DV(String), missingEntry(String), compressed(String)
@@ -27,45 +29,53 @@ public final class Bundle4DV {
 
     public init(url: URL) throws {
         self.url = url
-        let data = try Data(contentsOf: url, options: .alwaysMapped)
-        let zip = try ZipIndex(data: data)
-
-        func bytes(_ name: String) throws -> Data {
-            guard let e = zip[name] else { throw BundleError.missingEntry(name) }
-            guard e.method == 0 else { throw BundleError.compressed(name) }
-            return data.subdata(in: Int(e.dataOffset)..<Int(e.dataOffset + e.size))
-        }
-
+        data = try Data(contentsOf: url, options: .alwaysMapped)
+        zip = try ZipIndex(data: data)
         guard zip.entries.first?.name == "mimetype",
-              String(decoding: try bytes("mimetype"), as: UTF8.self) == Self.mimetype else {
-            throw BundleError.notA4DV("missing '\(Self.mimetype)' mimetype entry")
-        }
-        manifest = try Manifest.parse(try bytes("manifest.json"))
+              String(decoding: try Self.bytes("mimetype", data, zip), as: UTF8.self) == Self.mimetype
+        else { throw BundleError.notA4DV("missing '\(Self.mimetype)' mimetype entry") }
+        manifest = try Manifest.parse(try Self.bytes("manifest.json", data, zip))
         axis = ParameterAxis(values: manifest.streams.map(\.value),
                              scale: manifest.parameter.scale,
                              interpolation: manifest.parameter.interpolation)
-
         Self.removeStaleTemporaryDirectories()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
             "\(Self.tempPrefix)\(getpid())-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        do {
-            streamURLs = try manifest.streams.enumerated().map { i, s in
-                let dst = dir.appendingPathComponent(String(format: "%03d.mp4", i))
-                try bytes(s.path).write(to: dst)
-                return dst
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: dir)
-            throw error
-        }
-        tempDir = dir
     }
 
     deinit { removeTemporaryFiles() }
 
+    /// Local MP4 file for stream i, extracted from the archive on first use.
+    public func streamURL(_ i: Int) throws -> URL {
+        lock.lock()
+        defer { lock.unlock() }
+        if let u = extracted[i] { return u }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let dst = tempDir.appendingPathComponent(String(format: "%03d.mp4", i))
+        try Self.bytes(manifest.streams[i].path, data, zip).write(to: dst)
+        extracted[i] = dst
+        return dst
+    }
+
+    /// Local MP4 files for every stream, in manifest order.
+    public func allStreamURLs() throws -> [URL] {
+        try manifest.streams.indices.map(streamURL)
+    }
+
     /// Delete the extracted streams. Call before the process exits (deinit does not run then).
-    public func removeTemporaryFiles() { try? FileManager.default.removeItem(at: tempDir) }
+    public func removeTemporaryFiles() {
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: tempDir)
+        extracted = [:]
+    }
+
+    /// Contents of a STORED entry.
+    private static func bytes(_ name: String, _ data: Data, _ zip: ZipIndex) throws -> Data {
+        guard let e = zip[name] else { throw BundleError.missingEntry(name) }
+        guard e.method == 0 else { throw BundleError.compressed(name) }
+        return data.subdata(in: Int(e.dataOffset)..<Int(e.dataOffset + e.size))
+    }
 
     private static let tempPrefix = "4dv-"
 

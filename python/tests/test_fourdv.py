@@ -58,6 +58,18 @@ class TestManifest(unittest.TestCase):
         self.assertIn("encoding", errs)
         self.assertIn("major version", errs)
 
+    def test_poster(self):
+        d = self.sample()
+        d["poster"] = {"frame": 3, "value": 1.5}
+        m = Manifest.from_dict(d)
+        self.assertEqual(m.validate(), [])
+        self.assertEqual(Manifest.from_json(m.to_json()).poster, d["poster"])
+        self.assertNotIn("poster", Manifest.from_dict(self.sample()).to_dict())
+        d["poster"] = {"frame": 5, "value": 9.0}
+        errs = " ".join(Manifest.from_dict(d).validate())
+        self.assertIn("poster.frame", errs)
+        self.assertIn("poster.value", errs)
+
     def test_param_values(self):
         self.assertEqual(param_values(0, 10, 3), [0, 5, 10])
         v = param_values(1, 1000, 4, "log")
