@@ -59,6 +59,12 @@ public struct Manifest: Decodable {
         public let encoding: String
     }
 
+    /// Optional sound track shared by all streams (spec section 3.7).
+    public struct Audio: Decodable {
+        public let path: String
+        public let codec: String
+    }
+
     /// Frame and parameter value used for still images (spec section 3.6).
     public struct Poster: Decodable {
         public let frame: Int
@@ -72,6 +78,7 @@ public struct Manifest: Decodable {
     public let video: Video
     public let streams: [Stream]
     public let poster: Poster?
+    public let audio: Audio?
     public let metadata: [String: String]?
 
     public enum ManifestError: Error, CustomStringConvertible {
@@ -107,5 +114,6 @@ public struct Manifest: Decodable {
             try fail("log scale needs positive stream values")
         }
         if !(time.frameRate > 0) || time.frameCount < 1 { try fail("bad time axis") }
+        if let a = audio, a.codec != "mp4a" { try fail("unsupported audio codec '\(a.codec)'") }
     }
 }

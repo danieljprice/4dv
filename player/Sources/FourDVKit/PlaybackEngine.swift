@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import CoreVideo
 import QuartzCore
@@ -5,7 +6,8 @@ import Foundation
 
 /// Playback state for one .4dv file: time position, parameter position and the
 /// play clock. Every stream is decoded in lockstep, so moving the parameter
-/// only re-blends frames that are already decoded.
+/// only re-blends frames that are already decoded. At normal speed the audio
+/// track (if any) is the clock, keeping lips in sync.
 @MainActor
 public final class PlaybackEngine: ObservableObject {
     public let bundle: Bundle4DV
@@ -29,6 +31,10 @@ public final class PlaybackEngine: ObservableObject {
     public var onDisplay: (() -> Void)?
 
     private let decoder: FrameDecoder
+    /// Sound track, played at normal speed only.
+    let audio: AVAudioPlayer?
+    /// True once the audio has been started for the current normal-speed run.
+    private var audioStarted = false
     private var buffers: [CVPixelBuffer?] = []
     private var timer: Timer?
     /// Play clock: frame shown at a host time; the frame due later follows from rate and fps.
@@ -42,11 +48,15 @@ public final class PlaybackEngine: ObservableObject {
         let fps = bundle.manifest.time.frameRate
         var streams: [StreamDecoder] = []
         for u in try bundle.allStreamURLs() { streams.append(try await StreamDecoder(url: u, fps: fps)) }
-        return PlaybackEngine(bundle: bundle, streams: streams, renderer: renderer)
+        let audio = try bundle.audioURL().map { try AVAudioPlayer(contentsOf: $0) }
+        audio?.prepareToPlay()
+        return PlaybackEngine(bundle: bundle, streams: streams, renderer: renderer, audio: audio)
     }
 
-    private init(bundle: Bundle4DV, streams: [StreamDecoder], renderer: BlendRenderer) {
+    private init(bundle: Bundle4DV, streams: [StreamDecoder], renderer: BlendRenderer,
+                 audio: AVAudioPlayer?) {
         self.bundle = bundle
+        self.audio = audio
         self.renderer = renderer
         self.paramU = bundle.axis.uRange.lowerBound
         decoder = FrameDecoder(streams: streams)
@@ -88,6 +98,7 @@ public final class PlaybackEngine: ObservableObject {
             timer = t
         }
         requestFrame(requested)
+        syncAudio()
     }
 
     public func pause() {
@@ -95,7 +106,11 @@ public final class PlaybackEngine: ObservableObject {
         rate = 1
         timer?.invalidate()
         timer = nil
+        syncAudio()
     }
+
+    /// Whether the file has a sound track.
+    public var hasAudio: Bool { audio != nil }
 
     /// Scan forward, faster with each call: 2x, 5x, 10x, 30x, 60x.
     public func fastForward() {
@@ -116,6 +131,7 @@ public final class PlaybackEngine: ObservableObject {
         let i = min(max(index, 0), frameCount - 1)
         requestFrame(i)
         if isPlaying { anchor = (i, CACurrentMediaTime()) }
+        syncAudio()
     }
 
     /// Step the time axis by `delta` frames (pauses playback).
@@ -136,7 +152,12 @@ public final class PlaybackEngine: ObservableObject {
     /// decoding falls behind, rather than slowing playback down).
     private func tick() {
         let elapsed = CACurrentMediaTime() - anchor.time
-        var target = anchor.frame + Int((elapsed * manifest.time.frameRate * rate).rounded(.down))
+        let fps = manifest.time.frameRate
+        var target = anchor.frame + Int((elapsed * fps * rate).rounded(.down))
+        if let audio, audioStarted {
+            // the audio clock leads at normal speed; when it has finished, we are at the end
+            target = audio.isPlaying ? Int((audio.currentTime * fps).rounded(.down)) : frameCount
+        }
         if target >= frameCount || target < 0 {
             guard loop else {
                 requestFrame(min(max(target, 0), frameCount - 1))
@@ -145,8 +166,22 @@ public final class PlaybackEngine: ObservableObject {
             }
             target = target < 0 ? frameCount - 1 : 0
             anchor = (target, CACurrentMediaTime())
+            requested = target
+            syncAudio()
         }
         if target != requested { requestFrame(target) }
+    }
+
+    /// Play the audio from the requested frame at normal speed; silence it otherwise.
+    private func syncAudio() {
+        guard let audio else { return }
+        if isPlaying && rate == 1 {
+            audio.currentTime = Double(requested) / manifest.time.frameRate
+            audioStarted = audio.play()
+        } else {
+            audio.pause()
+            audioStarted = false
+        }
     }
 
     /// Ask the decoder for frame i; prefetch the next frame during normal playback.

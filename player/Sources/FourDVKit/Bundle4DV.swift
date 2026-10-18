@@ -49,12 +49,25 @@ public final class Bundle4DV {
     public func streamURL(_ i: Int) throws -> URL {
         lock.lock()
         defer { lock.unlock() }
-        if let u = extracted[i] { return u }
+        return try extract(manifest.streams[i].path, as: String(format: "%03d.mp4", i), key: i)
+    }
+
+    /// Copy an entry to the temporary directory once; `key` identifies it in the cache.
+    private func extract(_ entry: String, as name: String, key: Int) throws -> URL {
+        if let u = extracted[key] { return u }
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let dst = tempDir.appendingPathComponent(String(format: "%03d.mp4", i))
-        try Self.bytes(manifest.streams[i].path, data, zip).write(to: dst)
-        extracted[i] = dst
+        let dst = tempDir.appendingPathComponent(name)
+        try Self.bytes(entry, data, zip).write(to: dst)
+        extracted[key] = dst
         return dst
+    }
+
+    /// Local MP4 file of the audio track, extracted on first use (nil without audio).
+    public func audioURL() throws -> URL? {
+        guard let a = manifest.audio else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return try extract(a.path, as: "audio.m4a", key: -1)
     }
 
     /// Local MP4 files for every stream, in manifest order.

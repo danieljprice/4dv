@@ -41,6 +41,17 @@ def probe(url, keyframes=True):
     }
 
 
+def audio_probe(url):
+    """dict(codec, sample_rate, channels, duration) of the first audio track, or None."""
+    info = _ffprobe(["-select_streams", "a:0", "-show_entries",
+                     "stream=codec_tag_string,sample_rate,channels:format=duration", url])
+    if not info.get("streams"):
+        return None
+    s = info["streams"][0]
+    return {"codec": s["codec_tag_string"], "sample_rate": int(s["sample_rate"]),
+            "channels": int(s["channels"]), "duration": float(info["format"]["duration"])}
+
+
 def mismatches(probes, ref=None):
     """List the properties in which a sequence of probe dicts disagree."""
     ref = ref or probes[0]

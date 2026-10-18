@@ -73,11 +73,13 @@ def keyframe_warnings(probes, fps):
 
 
 def pack(inputs, out, values, name, units="", scale="linear", interpolation="linear",
-         reencode_streams=False, codec="h264", keyint=10, crf=None, log=print, **manifest_kw):
+         reencode_streams=False, codec="h264", keyint=10, crf=None, audio=None, log=print,
+         **manifest_kw):
     """Validate inputs, optionally re-encode them, and write the .4dv bundle to out.
 
     inputs -- MP4 paths ordered by increasing parameter value
     values -- parameter value of each input
+    audio -- optional AAC audio file (MP4/M4A); its time 0 is frame 0
     manifest_kw -- passed to build_manifest (time_values, metadata, ...)
     """
     if len(inputs) != len(values):
@@ -99,8 +101,10 @@ def pack(inputs, out, values, name, units="", scale="linear", interpolation="lin
             log("warning: " + w)
         manifest = build_manifest(probes[0], values, name, units, scale, interpolation,
                                   **manifest_kw)
+        if audio:
+            manifest.audio = {"path": "audio.m4a", "codec": "mp4a"}
         errs = manifest.validate()
         if errs:
             raise ValueError("invalid manifest:\n  " + "\n  ".join(errs))
-        write_bundle(out, manifest, inputs)
+        write_bundle(out, manifest, inputs, audio)
     return manifest

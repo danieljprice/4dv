@@ -6,6 +6,7 @@ by the parameter index. Mis-synchronised time, wrong stream order or a broken
 blend (ghosted digits half-way between streams) are visible at a glance.
 """
 import colorsys
+import subprocess
 
 import numpy as np
 
@@ -59,3 +60,11 @@ def synth_array(nt=60, nparam=5, height=360, width=640):
     """Full (time, parameter, y, x, 3) uint8 array of the test pattern."""
     return np.stack([np.stack([synth_frame(t, p, nt, nparam, height, width)
                                for p in range(nparam)]) for t in range(nt)])
+
+
+def synth_audio(duration, dst):
+    """AAC test tone: 440 Hz, with a 1 kHz beep at the start of every second."""
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                    f"aevalsrc=0.3*sin(2*PI*if(lt(mod(t\\,1)\\,0.1)\\,1000\\,440)*t):d={duration}:s=48000",
+                    "-c:a", "aac", "-b:a", "96k", dst], check=True)
+    return dst

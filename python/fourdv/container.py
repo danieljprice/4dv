@@ -33,12 +33,15 @@ def _padding_extra(data_start_without_extra):
     return struct.pack("<HH", PAD_HEADER_ID, pad) + b"\0" * pad
 
 
-def write_bundle(path, manifest, stream_files):
+def write_bundle(path, manifest, stream_files, audio_file=None):
     """Write a .4dv file.
 
     manifest     -- Manifest whose streams[i].path names the ZIP entry for stream i
     stream_files -- local MP4 file paths, one per manifest stream, same order
+    audio_file   -- local MP4/M4A audio file, stored at manifest.audio["path"]
     """
+    if (audio_file is None) != (manifest.audio is None):
+        raise ValueError("give an audio file exactly when the manifest has audio")
     if len(stream_files) != len(manifest.streams):
         raise ValueError("need one stream file per manifest stream")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
@@ -46,6 +49,8 @@ def write_bundle(path, manifest, stream_files):
         zf.writestr(_stored_info("manifest.json"), manifest.to_json().encode("utf-8"))
         for stream, src in zip(manifest.streams, stream_files):
             _write_aligned(zf, stream.path, src)
+        if audio_file:
+            _write_aligned(zf, manifest.audio["path"], audio_file)
     check_alignment(path)
 
 
@@ -75,12 +80,17 @@ def entry_offsets(path):
 
 
 def check_alignment(path):
-    """Raise if any stream entry of the manifest is not 64-byte aligned."""
+    """Raise if any stream (or audio) entry of the manifest is not 64-byte aligned."""
     manifest, offsets = read_bundle(path)
-    for s in manifest.streams:
-        off = offsets[s.path][0]
+    for name in media_paths(manifest):
+        off = offsets[name][0]
         if off % ALIGN:
-            raise RuntimeError(f"{s.path} data at offset {off} is not {ALIGN}-byte aligned")
+            raise RuntimeError(f"{name} data at offset {off} is not {ALIGN}-byte aligned")
+
+
+def media_paths(manifest):
+    """ZIP entry names of the streams and the audio track (if any)."""
+    return [s.path for s in manifest.streams] + ([manifest.audio["path"]] if manifest.audio else [])
 
 
 def read_bundle(path):

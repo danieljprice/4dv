@@ -20,13 +20,16 @@ def cmd_pack(a):
 
 
 def cmd_synth(a):
-    from .synth import synth_array
+    import tempfile
+    from .synth import synth_array, synth_audio
     from .writer import write_4dv
     data = synth_array(a.frames, a.params, a.height, a.width)
     values = param_values(1.0, 100.0, a.params, "log")
-    write_4dv(a.output, data, values, a.fps, "synthetic", "arb", "log", codec=a.codec,
-              metadata={"title": "4DV synthetic test pattern",
-                        "description": "F = frame index, P = stream index"})
+    with tempfile.TemporaryDirectory() as tmp:
+        audio = synth_audio(a.frames / a.fps, f"{tmp}/audio.m4a") if a.audio else None
+        write_4dv(a.output, data, values, a.fps, "synthetic", "arb", "log", codec=a.codec,
+                  audio=audio, metadata={"title": "4DV synthetic test pattern",
+                                         "description": "F = frame index, P = stream index"})
     print(f"wrote {a.output}")
 
 
@@ -38,6 +41,8 @@ def cmd_info(a):
     print(f"  parameter {p.name} [{p.units}] scale={p.scale} interpolation={p.interpolation}")
     for s in m.streams:
         print(f"    {s.value:12.6g}  {s.path}  ({offsets[s.path][1] / 1e6:.1f} MB, {s.encoding})")
+    if m.audio:
+        print(f"  audio     {m.audio['path']} ({m.audio['codec']}, {offsets[m.audio['path']][1] / 1e6:.1f} MB)")
     for k, val in m.metadata.items():
         print(f"  {k}: {val}")
 
@@ -94,6 +99,7 @@ def main(argv=None):
     p.add_argument("--width", type=int, default=640)
     p.add_argument("--height", type=int, default=360)
     p.add_argument("--codec", choices=("h264", "av1"), default="h264")
+    p.add_argument("--audio", action="store_true", help="add a tone that beeps every second")
     p.set_defaults(func=cmd_synth)
 
     p = sub.add_parser("info", help="summarise a .4dv")

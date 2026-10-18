@@ -155,6 +155,32 @@ final class FourDVKitTests: XCTestCase {
         return (0..<4).map { Double(p[$0]) }
     }
 
+    func testAudioTrackExtracts() throws {
+        let url = Bundle.module.url(forResource: "Fixtures/synth-audio", withExtension: "4dv")!
+        let b = try Bundle4DV(url: url)
+        XCTAssertEqual(b.manifest.audio?.codec, "mp4a")
+        let audio = try XCTUnwrap(b.audioURL())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audio.path))
+        XCTAssertNil(try Bundle4DV(url: fixture).audioURL())
+    }
+
+    @MainActor
+    func testAudioDrivesTheClock() async throws {
+        let url = Bundle.module.url(forResource: "Fixtures/synth-audio", withExtension: "4dv")!
+        let e = try await PlaybackEngine.open(url, renderer: XCTUnwrap(BlendRenderer()))
+        let audio = try XCTUnwrap(e.audio)
+        e.seek(to: 20)
+        e.play()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(audio.isPlaying)
+        XCTAssertEqual(audio.currentTime, 3, accuracy: 0.4)          // started at frame 20 = 2 s
+        XCTAssertEqual(Double(e.frameIndex), audio.currentTime * 10, accuracy: 2)
+        e.fastForward()
+        XCTAssertFalse(audio.isPlaying, "audio is silenced while scanning")
+        e.pause()
+        XCTAssertFalse(audio.isPlaying)
+    }
+
     @MainActor
     func testScanRatesAndClockPlayback() async throws {
         let e = try await PlaybackEngine.open(fixture, renderer: XCTUnwrap(BlendRenderer()))

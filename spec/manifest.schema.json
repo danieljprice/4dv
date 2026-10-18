@@ -53,6 +53,14 @@
         }
       }
     },
+    "audio": {
+      "type": "object",
+      "required": ["path", "codec"],
+      "properties": {
+        "path": {"type": "string"},
+        "codec": {"const": "mp4a"}
+      }
+    },
     "poster": {
       "type": "object",
       "required": ["frame", "value"],

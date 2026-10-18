@@ -15,6 +15,7 @@ INTERPOLATIONS = ("linear", "nearest")
 BLEND_SPACES = ("display", "linear")
 ENCODINGS = ("full",)
 CODECS = ("avc1", "av01")
+AUDIO_CODECS = ("mp4a",)
 
 
 @dataclass
@@ -59,14 +60,16 @@ class Manifest:
     streams: List[Stream]
     metadata: dict = field(default_factory=dict)
     poster: Optional[dict] = None   # {"frame": int, "value": float}; see spec 3.6
+    audio: Optional[dict] = None    # {"path": str, "codec": "mp4a"}; see spec 3.7
     format: str = FORMAT
     version: str = VERSION
 
     def to_dict(self):
         """Return the manifest as a plain dict, keys in spec order."""
         d = asdict(self)
-        order = ("format", "version", "time", "parameter", "video", "streams", "poster", "metadata")
-        return {k: d[k] for k in order if not (k == "poster" and d[k] is None)}
+        order = ("format", "version", "time", "parameter", "video", "streams", "audio", "poster",
+                 "metadata")
+        return {k: d[k] for k in order if not (k in ("poster", "audio") and d[k] is None)}
 
     def to_json(self):
         return json.dumps(self.to_dict(), indent=2, ensure_ascii=False)
@@ -84,6 +87,7 @@ class Manifest:
             streams=[pick(Stream, s) for s in d["streams"]],
             metadata=d.get("metadata", {}) or {},
             poster=d.get("poster"),
+            audio=d.get("audio"),
             format=d.get("format", ""),
             version=d.get("version", ""),
         )
@@ -124,6 +128,12 @@ class Manifest:
         if len({s.path for s in self.streams}) != len(self.streams):
             errs.append("stream paths must be unique")
         errs += self._poster_errors(values)
+        if self.audio is not None:
+            errs += _check_choice("audio.codec", self.audio.get("codec"), AUDIO_CODECS)
+            if not self.audio.get("path"):
+                errs.append("audio.path is required")
+            elif self.audio["path"] in {s.path for s in self.streams}:
+                errs.append("audio.path must differ from the stream paths")
         return errs
 
     def _poster_errors(self, values):

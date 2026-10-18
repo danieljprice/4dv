@@ -1,7 +1,7 @@
 """Conformance checks for a .4dv file (spec section 7)."""
 from .container import ALIGN, container_errors, read_bundle
 from .pack import keyframe_warnings
-from .probe import probe, subfile_url
+from .probe import audio_probe, probe, subfile_url
 
 
 def validate(path):
@@ -23,7 +23,24 @@ def validate(path):
         probes.append(p)
         errs += _stream_errors(s.path, p, manifest)
     warns = keyframe_warnings(probes, manifest.time.frame_rate) if probes else []
+    if manifest.audio:
+        errs += _audio_errors(path, manifest, offsets)
     return errs, warns
+
+
+def _audio_errors(path, m, offsets):
+    """The audio entry must exist, be aligned and hold an audio track of the declared codec."""
+    name = m.audio["path"]
+    if name not in offsets:
+        return [f"{name}: missing from archive"]
+    off, size, _ = offsets[name]
+    if off % ALIGN:
+        return [f"{name}: data offset {off} not {ALIGN}-byte aligned"]
+    a = audio_probe(subfile_url(path, off, size))
+    if a is None:
+        return [f"{name}: no audio track"]
+    return [] if a["codec"] == m.audio["codec"] else [
+        f"{name}: codec {a['codec']} (manifest says {m.audio['codec']})"]
 
 
 def _stream_errors(name, p, m):

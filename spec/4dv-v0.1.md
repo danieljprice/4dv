@@ -86,6 +86,7 @@ A machine-readable JSON Schema is in [`manifest.schema.json`](manifest.schema.js
 | `video` | object | yes | §3.4 |
 | `streams` | array | yes | §3.5, at least one entry. |
 | `poster` | object | no | §3.6 |
+| `audio` | object | no | §3.7 |
 | `metadata` | object | no | Free-form descriptive strings. |
 
 ### 3.2 `time`
@@ -145,6 +146,20 @@ frame.
 
 When `poster` is absent, readers use the middle frame (`frame_count` / 2,
 rounded down) of the middle stream (index N / 2, rounded down).
+
+### 3.7 `audio`
+
+An optional sound track shared by all streams (it does not vary with the parameter).
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | yes | ZIP entry name, e.g. `audio.m4a`. Stored and 64-byte aligned like the streams. |
+| `codec` | string | yes | `mp4a`: an MP4 file with one AAC-LC audio track. |
+
+Audio time 0 corresponds to frame 0. Players SHOULD play the audio during
+normal-speed playback, keeping the video in sync with it, and SHOULD silence it
+while paused, scrubbing or scanning at other speeds. AAC decoders ship with every
+major operating system and browser, so, like H.264, it needs no licensing by players.
 
 ## 4. Stream requirements
 
@@ -209,6 +224,8 @@ A file conforms to v0.1 when:
 3. the second entry is `manifest.json` and it validates against §3;
 4. stream values are strictly increasing (and > 0 when `scale` is `log`);
 5. every stream path exists, its data starts on a 64-byte boundary, and the
-   stream satisfies §4.
+   stream satisfies §4;
+6. if `audio` is present, its entry exists, starts on a 64-byte boundary and
+   holds an audio track of the declared codec.
 
 The reference tool `python3 -m fourdv validate FILE` checks all of these.
