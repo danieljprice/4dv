@@ -35,7 +35,8 @@
       "properties": {
         "width": {"type": "integer", "minimum": 1},
         "height": {"type": "integer", "minimum": 1},
-        "codec": {"enum": ["avc1", "av01"]},
+        "codec": {"type": "string", "pattern": "^[a-z0-9]{4}$",
+                  "description": "ISO-BMFF sample entry code; avc1 is the baseline (spec 4.1)"},
         "pix_fmt": {"type": "string"},
         "color": {"type": "string"}
       }

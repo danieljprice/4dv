@@ -1,5 +1,6 @@
 """Conformance checks for a .4dv file (spec section 7)."""
 from .container import ALIGN, container_errors, read_bundle
+from .manifest import BASELINE_CODEC
 from .pack import keyframe_warnings
 from .probe import audio_probe, probe, subfile_url
 
@@ -23,6 +24,9 @@ def validate(path):
         probes.append(p)
         errs += _stream_errors(s.path, p, manifest)
     warns = keyframe_warnings(probes, manifest.time.frame_rate) if probes else []
+    if manifest.video.codec != BASELINE_CODEC:
+        warns.append(f"not a baseline file: codec {manifest.video.codec} is not supported by every "
+                     f"reader (spec 4.1); use {BASELINE_CODEC} for files meant to be shared")
     if manifest.audio:
         errs += _audio_errors(path, manifest, offsets)
     return errs, warns

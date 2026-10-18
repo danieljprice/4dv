@@ -14,7 +14,7 @@ SCALES = ("linear", "log")
 INTERPOLATIONS = ("linear", "nearest")
 BLEND_SPACES = ("display", "linear")
 ENCODINGS = ("full",)
-CODECS = ("avc1", "av01")
+BASELINE_CODEC = "avc1"    # every reader supports it (spec 4.1); other codecs are allowed
 AUDIO_CODECS = ("mp4a",)
 
 
@@ -113,7 +113,8 @@ class Manifest:
         errs += _check_choice("parameter.scale", p.scale, SCALES)
         errs += _check_choice("parameter.interpolation", p.interpolation, INTERPOLATIONS)
         errs += _check_choice("parameter.blend_space", p.blend_space, BLEND_SPACES)
-        errs += _check_choice("video.codec", v.codec, CODECS)
+        if not (isinstance(v.codec, str) and len(v.codec) == 4 and v.codec.isalnum()):
+            errs.append(f"video.codec must be a four-character sample entry code, got '{v.codec}'")
         if not (v.width > 0 and v.height > 0):
             errs.append("video.width and video.height must be > 0")
         if not self.streams:

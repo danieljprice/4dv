@@ -12,7 +12,7 @@ from .probe import probe, mismatches
 # Stream encoders: (ffmpeg codec options, default CRF). The default CRFs give similar
 # quality (about 49 dB PSNR on the PDS 70 movies; see experiments/RESULTS.md), where
 # AV1 files are about 20% smaller. H.264 plays everywhere; AV1 is royalty-free but needs
-# a recent decoder (e.g. Safari only on Apple silicon with AV1 hardware, M3 or later).
+# a recent decoder (not available to web players in Safari, which lacks AV1 in WebCodecs).
 ENCODERS = {
     "h264": (["-c:v", "libx264", "-preset", "medium", "-sc_threshold", "0"], 18),
     "av1": (["-c:v", "libsvtav1", "-preset", "6"], 10),

@@ -58,6 +58,13 @@ class TestManifest(unittest.TestCase):
         self.assertIn("encoding", errs)
         self.assertIn("major version", errs)
 
+    def test_codecs(self):
+        """Any sample entry code is allowed (avc1 is the baseline); malformed ones are not."""
+        for codec, ok in (("hvc1", True), ("av01", True), ("h.264", False), ("", False)):
+            d = self.sample()
+            d["video"]["codec"] = codec
+            self.assertEqual(Manifest.from_dict(d).validate() == [], ok, codec)
+
     def test_poster(self):
         d = self.sample()
         d["poster"] = {"frame": 3, "value": 1.5}

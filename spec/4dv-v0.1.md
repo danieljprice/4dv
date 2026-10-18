@@ -116,7 +116,7 @@ Describes properties shared by all streams.
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `width`, `height` | integer | yes | Frame size in pixels. |
-| `codec` | string | yes | ISO-BMFF sample entry code: `avc1` (H.264) or `av01` (AV1); see §4.1. |
+| `codec` | string | yes | ISO-BMFF sample entry code of the streams, e.g. `avc1` (H.264), `av01` (AV1) or `hvc1` (HEVC); see §4.1. |
 | `pix_fmt` | string | no | e.g. `yuv420p`. |
 | `color` | string | no | Colour primaries / matrix, e.g. `bt709`. |
 
@@ -170,23 +170,32 @@ Every stream MUST:
 - be constant frame rate at `time.frame_rate`, with exactly `time.frame_count`
   frames, where frame *i* has presentation time *i* / `frame_rate`.
 
-Frame *i* of every stream depicts the same instant of time.
+Frame *i* of every stream depicts the same instant of time. Streams SHOULD
+have a keyframe interval of at most one second so that seeking in time is
+fast, and SHOULD place the `moov` box before `mdat` ("faststart").
 
 ### 4.1 Codecs
 
-The format is meant to be playable on every platform without licensing
-agreements:
+The container is codec-agnostic: a stream may use any video codec that MP4
+(ISO-BMFF) can carry, named by its sample entry code in `video.codec`. To keep
+files playable on every platform without licensing agreements, the format
+defines a baseline:
 
-- `avc1` (H.264, 8-bit 4:2:0) is the baseline. Every reader MUST support it,
-  and writers SHOULD use it unless they know their readers support AV1. H.264
-  decoders are part of every major operating system and browser.
+- `avc1` (H.264, 8-bit 4:2:0) is the baseline codec. Every reader MUST support
+  it. H.264 decoders are part of every major operating system and browser. A
+  file whose streams all use `avc1` is a *baseline file*; writers SHOULD produce
+  baseline files for anything meant to be shared.
 - `av01` (AV1, 8-bit 4:2:0) is royalty-free and gives files about 20% smaller
   at equal quality. Readers SHOULD support it. Not every platform can play AV1
-  yet; Safari, for example, needs AV1 hardware.
-- HEVC is deliberately not allowed: decoding it can require patent licences, and
-  it is not available everywhere (for example in all browsers on Linux). Streams SHOULD
-have a keyframe interval of at most one second so that seeking in time is
-fast, and SHOULD place the `moov` box before `mdat` ("faststart").
+  yet (for example, Safari 27 offers no AV1 through WebCodecs).
+- HEVC (`hvc1` or `hev1`) and other codecs MAY be used, but writers SHOULD NOT
+  use HEVC for files meant to be shared: decoding it can require patent
+  licences, and it is not available everywhere (for example in all browsers on
+  Linux, or on Windows without a paid extension). It is reasonable where every
+  intended reader has a decoder, for example on Apple devices, where it gives
+  files about 20% smaller than H.264 and can avoid re-encoding camera footage.
+- A reader that cannot decode a file's codec MUST say which codec is missing
+  rather than fail silently.
 
 ## 5. Playback semantics
 

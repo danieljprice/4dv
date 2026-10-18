@@ -95,7 +95,7 @@ def main(argv=None):
     p.add_argument("--reencode", action="store_true", help="re-encode with a short GOP")
     p.add_argument("--keyint", type=int, default=10)
     p.add_argument("--codec", choices=("h264", "av1"), default="h264",
-                   help="codec for --reencode (h264 plays everywhere; av1 is ~20%% smaller)")
+                   help="codec for --reencode (h264 plays everywhere; av1 is ~20%% smaller but not in Safari's web player)")
     p.add_argument("--crf", type=int, help="quality (default: 18 for h264, 10 for av1)")
     p.add_argument("--poster", type=float, nargs=2, metavar=("FRAME", "VALUE"),
                    help="frame index and parameter value used for thumbnails")
