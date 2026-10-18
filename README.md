@@ -41,6 +41,24 @@ write_4dv("out.4dv", data, param_values, fps=10, name="wavelength", units="nm",
           scale="linear", cmap="inferno")     # data shape (time, parameter, y, x)
 ```
 
+### Several cameras filming one scene
+
+`fourdv multicam` turns clips of the same scene from different cameras (e.g.
+phones at different angles) into one 4DV whose parameter is the camera:
+
+```bash
+python3 -m fourdv multicam left.mov centre.mov right.mov --values -45 0 45 -o scene.4dv
+```
+
+It synchronises the clips by their sound (to within a few milliseconds), trims them
+to the time all of them cover, converts HDR iPhone footage to SDR, turns portrait
+clips upright, resamples them to a common frame rate and size (`--fps`, `--size`,
+default 30 fps at 1080x1920), and adds the sound of the clearest microphone as the
+file's audio track. Handheld clips are steadied: held completely still when that
+crops little, otherwise just freed of shake (`--no-stabilise` keeps the original
+motion). `--align-faces` (macOS: Apple Vision, plus Pillow) also crops every frame
+so the face is the same size and position in every angle.
+
 Tests: `python3 -m unittest discover python/tests`
 
 ## macOS player

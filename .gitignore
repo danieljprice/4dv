@@ -1,5 +1,7 @@
 # source movies and generated files
 *.mp4
+*.mov
+*.MOV
 *.4dv
 !player/Tests/FourDVKitTests/Fixtures/*.4dv
 # build products

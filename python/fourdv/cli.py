@@ -33,6 +33,18 @@ def cmd_synth(a):
     print(f"wrote {a.output}")
 
 
+def cmd_multicam(a):
+    from .multicam import multicam
+    if len(a.values) != len(a.clips):
+        sys.exit(f"{len(a.clips)} clips but {len(a.values)} values")
+    w, h = (int(x) for x in a.size.lower().split("x"))
+    meta = {k: v for k, v in (("title", a.title), ("source", a.source)) if v}
+    multicam(a.clips, a.output, a.values, a.name, a.units, a.fps, (w, h),
+             align_faces=a.align_faces, face_fraction=a.face_fraction, audio_from=a.audio_from,
+             codec=a.codec, crf=a.crf, stabilise=not a.no_stabilise, metadata=meta)
+    print(f"wrote {a.output}")
+
+
 def cmd_info(a):
     m, offsets = read_bundle(a.file)
     t, p, v = m.time, m.parameter, m.video
@@ -101,6 +113,28 @@ def main(argv=None):
     p.add_argument("--codec", choices=("h264", "av1"), default="h264")
     p.add_argument("--audio", action="store_true", help="add a tone that beeps every second")
     p.set_defaults(func=cmd_synth)
+
+    p = sub.add_parser("multicam", help="sync, normalise and pack clips from several cameras")
+    p.add_argument("clips", nargs="+", help="clips of the same scene, in parameter order")
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--values", type=float, nargs="+", required=True,
+                   help="parameter value of each clip, e.g. camera angles")
+    p.add_argument("--name", default="camera angle")
+    p.add_argument("--units", default="°")
+    p.add_argument("--fps", type=float, default=30)
+    p.add_argument("--size", default="1080x1920", help="output WIDTHxHEIGHT")
+    p.add_argument("--no-stabilise", action="store_true",
+                   help="keep handheld camera motion (default: steady each clip)")
+    p.add_argument("--align-faces", action="store_true",
+                   help="crop each frame so the face is framed alike in every clip (macOS)")
+    p.add_argument("--face-fraction", type=float, default=0.12,
+                   help="face height as a fraction of the frame with --align-faces")
+    p.add_argument("--audio-from", help="clip to take the sound from (default: loudest)")
+    p.add_argument("--codec", choices=("h264", "av1"), default="h264")
+    p.add_argument("--crf", type=int, help="quality (default: 23 for h264, 20 for av1)")
+    p.add_argument("--title")
+    p.add_argument("--source")
+    p.set_defaults(func=cmd_multicam)
 
     p = sub.add_parser("info", help="summarise a .4dv")
     p.add_argument("file")

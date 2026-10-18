@@ -32,6 +32,11 @@ struct ParameterBar: View {
     static let height: CGFloat = 36
     static let margin: CGFloat = 10
 
+    /// "12 µm", but "30°" (no space before angle symbols).
+    static func withUnits(_ v: String, _ u: String) -> String {
+        u.isEmpty ? v : ["°", "′", "″"].contains(where: u.hasPrefix) ? v + u : "\(v) \(u)"
+    }
+
     var body: some View {
         let p = engine.manifest.parameter
         HStack(spacing: 10) {
@@ -39,7 +44,7 @@ struct ParameterBar: View {
             if engine.axis.us.count > 1 {
                 Slider(value: $engine.paramU, in: engine.axis.uRange)
             }
-            Text("\(String(format: "%.3g", engine.paramValue)) \(p.units)")
+            Text(Self.withUnits(String(format: "%.3g", engine.paramValue), p.units))
                 .frame(minWidth: 70, alignment: .leading)
         }
         .monospacedDigit()
