@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>4DV codec support</title>
+  <style>
+    body { font: 14px -apple-system, sans-serif; margin: 24px; background: #111; color: #eee; }
+    td, th { padding: 4px 12px; text-align: left; }
+    .yes { color: #4cd964; } .no { color: #ff6961; }
+  </style>
+</head>
+<body>
+  <h1>Codec support in this browser</h1>
+  <p id="ua"></p>
+  <table><thead><tr><th>API</th><th>Configuration</th><th>Supported</th></tr></thead><tbody id="rows"></tbody></table>
+  <script type="module">
+    // Reports which H.264 / AV1 configurations WebCodecs and <video> accept here.
+    import { openURL } from '../lib/source.js';
+    import { Bundle4DV } from '../lib/bundle.js';
+    import { demuxMP4 } from '../lib/mp4.js';
+    import { report } from './report.js';
+
+    const rows = document.getElementById('rows');
+    const results = [];
+    const add = (api, config, ok) => {
+      results.push({ api, config, ok });
+      rows.insertAdjacentHTML('beforeend',
+        `<tr><td>${api}</td><td><code>${config}</code></td><td class="${ok ? 'yes' : 'no'}">${ok}</td></tr>`);
+    };
+    document.getElementById('ua').textContent = navigator.userAgent;
+
+    // decoder configuration exactly as the player builds it, from the example files
+    const tracks = [];
+    for (const f of ['pds70-grainsize.4dv', 'pds70-grainsize-av1.4dv']) {
+      try {
+        const b = await Bundle4DV.open(await openURL(`/examples/${f}`));
+        tracks.push(demuxMP4(await b.streamBytes(0)));
+      } catch (e) { add('load', f, `error: ${e.message}`); }
+    }
+    for (const t of tracks) {
+      for (const [label, extra] of [['as player', {}], ['no description', { description: undefined }],
+                                    ['prefer-hardware', { hardwareAcceleration: 'prefer-hardware' }],
+                                    ['prefer-software', { hardwareAcceleration: 'prefer-software' }]]) {
+        const config = { codec: t.codec, description: t.description, codedWidth: t.width,
+                         codedHeight: t.height, ...extra };
+        let ok;
+        try { ok = 'VideoDecoder' in window && (await VideoDecoder.isConfigSupported(config)).supported; }
+        catch (e) { ok = `error: ${e.message}`; }
+        add('WebCodecs VideoDecoder', `${t.codec} (${label})`, ok);
+      }
+    }
+    for (const c of ['av01.0.05M.08', 'av01.0.04M.08', 'avc1.64001f']) {
+      add('&lt;video&gt; canPlayType', `video/mp4; codecs="${c}"`,
+          document.createElement('video').canPlayType(`video/mp4; codecs="${c}"`) || 'no');
+      if (window.MediaSource) add('MediaSource', c, MediaSource.isTypeSupported(`video/mp4; codecs="${c}"`));
+    }
+    report('codecs', results);
+  </script>
+</body>
+</html>

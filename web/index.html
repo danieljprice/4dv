@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4DV Player</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Shown until a file is open -->
+  <main id="welcome">
+    <h1>4DV Player</h1>
+    <p>Video with a playable time axis and a scrubbable physical parameter.</p>
+    <label class="open-button">Open a .4dv file<input id="file-input" type="file" accept=".4dv" hidden></label>
+    <p class="hint">or drop one anywhere on this page</p>
+    <p id="error" role="alert"></p>
+  </main>
+
+  <div id="player" hidden>
+    <canvas id="video"></canvas>
+
+    <!-- QuickTime-style floating transport controls -->
+    <div id="hud" class="glass">
+      <div class="transport">
+        <button id="loop" class="icon side" title="Loop" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path d="M17 1l4 4-4 4V6H7a3 3 0 0 0-3 3v2H2V9a5 5 0 0 1 5-5h10zM7 23l-4-4 4-4v3h10a3 3 0 0 0 3-3v-2h2v2a5 5 0 0 1-5 5H7z"/></svg>
+        </button>
+        <button id="rewind" class="icon" title="Rewind (J)">
+          <svg viewBox="0 0 24 24"><path d="M11 6v12L2.5 12zM21 6v12l-8.5-6z"/></svg>
+        </button>
+        <button id="play" class="play glass" title="Play / pause (space)">
+          <svg class="when-paused" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="when-playing" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+        </button>
+        <button id="forward" class="icon" title="Fast forward (L)">
+          <svg viewBox="0 0 24 24"><path d="M13 6v12l8.5-6zM3 6v12l8.5-6z"/></svg>
+        </button>
+        <span id="rate" class="side"></span>
+      </div>
+      <div class="timeline-row">
+        <span id="elapsed">0:00.0</span>
+        <div id="timeline" title="Drag to scrub"><div id="progress"></div><div id="knob"></div></div>
+        <span id="remaining">-0:00.0</span>
+      </div>
+    </div>
+
+    <!-- Parameter slider -->
+    <div id="param-bar" class="glass">
+      <span id="param-name"></span>
+      <input id="param" type="range" step="any">
+      <span id="param-value"></span>
+    </div>
+  </div>
+
+  <script type="module" src="player.js"></script>
+</body>
+</html>
