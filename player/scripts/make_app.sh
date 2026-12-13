@@ -12,7 +12,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then
 fi
 
 APP=build/FourDVPlayer.app
-VERSION=0.1.0
+VERSION="${VERSION:-0.1.0}"        # set by the release workflow from the tag
 
 swift build -c release
 BINDIR="$(swift build -c release --show-bin-path)"
