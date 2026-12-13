@@ -1,0 +1,64 @@
+# Build the macOS player (app + Quick Look extensions) and attach it to a GitHub release.
+# Runs when a version tag is pushed (git tag v0.1.0 && git push origin v0.1.0), creating the
+# release if it does not exist yet, or by hand for an existing tag.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and attach the player to (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  player:
+    runs-on: macos-15          # Apple Silicon: the app is arm64 only
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      # reported but not required: the playback tests need a GPU, which hosted runners may lack
+      - name: Test
+        continue-on-error: true
+        run: swift test --package-path player
+
+      - name: Build FourDVPlayer.app
+        run: VERSION="${TAG#v}" player/scripts/make_app.sh
+
+      - name: Zip
+        id: zip
+        run: |
+          cd player/build
+          ditto -c -k --keepParent FourDVPlayer.app FourDVPlayer.zip
+          echo "sha=$(shasum -a 256 FourDVPlayer.zip | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Attach to the release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "4DV $TAG" --generate-notes
+          gh release upload "$TAG" player/build/FourDVPlayer.zip --clobber
+
+      # opens a pull request on danieljprice/homebrew-all updating Casks/fourdv-player.rb to
+      # this version and checksum; needs the BREW_TOKEN secret (a token that can push there)
+      - name: Bump Homebrew cask
+        if: github.repository == 'danieljprice/4dv'
+        continue-on-error: true
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.BREW_TOKEN }}
+        run: |
+          git config --global user.email "daniel.price@monash.edu"
+          git config --global user.name "Daniel Price"
+          brew tap danieljprice/all
+          brew trust danieljprice/all
+          brew bump-cask-pr --no-browse --no-audit --no-fork \
+            --version="${TAG#v}" \
+            --sha256="${{ steps.zip.outputs.sha }}" \
+            danieljprice/all/fourdv-player
