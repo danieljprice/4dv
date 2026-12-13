@@ -50,6 +50,15 @@ export class PlaybackEngine extends EventTarget {
     this.changed();
   }
 
+  /** Move the parameter to `value`, given in the manifest's own units (clamped to the axis). */
+  setValue(value) {
+    const belowLog = this.axis.scale === 'log' && value <= 0;   // no logarithm: take the low end
+    this.setParam(belowLog ? this.axis.uMin : this.axis.u(value));
+  }
+
+  /** Show the frame at `seconds` from the start; resolves when it is on screen. */
+  seekTime(seconds) { return this.seek(seconds * this.fps); }
+
   /** Move the parameter to the neighbouring keyframe stream. */
   stepStreams(delta) {
     const k = Math.min(Math.max(this.axis.nearestIndex(this.paramU) + delta, 0), this.axis.us.length - 1);

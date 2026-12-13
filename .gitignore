@@ -4,9 +4,15 @@
 *.MOV
 *.4dv
 !player/Tests/FourDVKitTests/Fixtures/*.4dv
+# movies published with the web player on GitHub Pages (keep each under 100 MB)
+!web/movies/*.4dv
 # build products
 player/.build/
 player/build/
 __pycache__/
 *.egg-info/
 .DS_Store
+# Gaia archive downloads
+examples/gaia/cache/
+# local Python environment (lsdb-gaia for Gaia DR4 epoch data)
+.venv/

@@ -1,14 +1,19 @@
 // 4DV web player UI: opens a file (picker, drag and drop, or ?src=URL), then
 // drives the playback engine with QuickTime-style controls and keyboard shortcuts.
+// With ?present=1 it becomes a chrome-free presentation view (see lib/options.js).
 import { BlobSource, openURL } from './lib/source.js';
 import { Bundle4DV } from './lib/bundle.js';
 import { BlendRenderer } from './lib/renderer.js';
 import { PlaybackEngine } from './lib/engine.js';
+import { parseOptions } from './lib/options.js';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_MS = 2500;   // HUD fades after this long without mouse movement while playing
+const opts = parseOptions(location.search);
 let engine = null;
 let hideTimer = null;
+let idleTimer = null;
+let start = null;       // { u, frame }: where the movie opened, restored by the Home key
 
 /** Open a .4dv from a byte source and start showing it. */
 async function open(source, name) {
@@ -27,12 +32,18 @@ async function open(source, name) {
     document.title = `${name} – 4DV Player`;
     $('welcome').hidden = true;
     $('player').hidden = false;
+    start = { u: engine.paramU, frame: 0 };
     updateUI();
     window.fourdv = { engine };   // handle for tests and the console
   } catch (e) {
-    $('error').textContent = `Could not open ${name}: ${e.message}`;
-    console.error(e);
+    showError(name, e);
   }
+}
+
+function showError(name, e) {
+  $('error').textContent = `Could not open ${name}: ${e.message}`;
+  $('welcome').hidden = false;   // hidden from the start in presentation mode
+  console.error(e);
 }
 
 /** Size the player to the movie's aspect ratio, fitted to the window. */
@@ -40,6 +51,28 @@ function fitToWindow(aspect) {
   const p = $('player');
   p.style.aspectRatio = String(aspect);
   p.style.width = `min(100vw, calc(100vh * ${aspect}))`;
+}
+
+/** Apply the starting parameter value, time, loop and autoplay from the URL. */
+async function applyStart() {
+  if (!engine) return;
+  if (opts.p !== null) engine.setValue(opts.p);
+  if (opts.loop !== null) engine.loop = opts.loop;
+  if (opts.t !== null) await engine.seekTime(opts.t);
+  start = { u: engine.paramU, frame: engine.requested };
+  if (opts.autoplay) engine.play();
+  updateUI();
+}
+
+/** Return to the starting parameter value and time. */
+function goToStart() {
+  engine.setParam(start.u);
+  return engine.seek(start.frame);
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else $('player').requestFullscreen?.().catch(() => {});
 }
 
 function setupParameter() {
@@ -99,6 +132,7 @@ function showProgress(f) {
 // ---- HUD visibility (shown while paused, on mouse movement, and while hovered)
 
 function revealHUD() {
+  if (opts.present) return;   // presentation mode: only the mouse brings the controls back
   $('hud').classList.remove('hidden');
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
@@ -106,8 +140,25 @@ function revealHUD() {
   }, IDLE_MS);
 }
 
-$('player').addEventListener('mousemove', revealHUD);
-$('player').addEventListener('mouseleave', () => { if (engine?.playing) $('hud').classList.add('hidden'); });
+/** Presentation mode: show the controls and cursor, then hide them after IDLE_MS unless hovered. */
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!document.querySelector('#player .glass:hover')) document.body.classList.add('idle');
+  }, IDLE_MS);
+}
+
+if (opts.present) {
+  document.body.classList.add('present', 'idle');
+  $('welcome').hidden = true;
+  $('fs-hint').hidden = false;
+  document.addEventListener('mousemove', wake);
+  document.addEventListener('fullscreenchange', () => { $('fs-hint').hidden = true; });
+} else {
+  $('player').addEventListener('mousemove', revealHUD);
+  $('player').addEventListener('mouseleave', () => { if (engine?.playing) $('hud').classList.add('hidden'); });
+}
 
 // ---- controls
 
@@ -141,7 +192,8 @@ $('param').addEventListener('input', (ev) => engine.setParam(Number(ev.target.va
   });
 }
 
-// QuickTime Player keyboard shortcuts (plus up/down for the parameter)
+// QuickTime Player keyboard shortcuts, plus up/down (and a presentation clicker's
+// PageDown/PageUp) for the parameter, F for full screen and Home for the start
 document.addEventListener('keydown', (ev) => {
   if (!engine || ev.metaKey || ev.ctrlKey) return;
   const e = engine, alt = ev.altKey;
@@ -154,6 +206,10 @@ document.addEventListener('keydown', (ev) => {
     ArrowRight: () => (alt ? e.seek(e.frameCount - 1) : e.stepFrames(1)),
     ArrowDown: () => e.stepStreams(-1),
     ArrowUp: () => e.stepStreams(1),
+    PageDown: () => e.stepStreams(1),
+    PageUp: () => e.stepStreams(-1),
+    Home: goToStart,
+    f: toggleFullscreen,
   };
   const act = actions[ev.key.length === 1 ? ev.key.toLowerCase() : ev.key];
   if (act && !(alt && ev.key.length === 1)) {
@@ -180,7 +236,9 @@ document.addEventListener('drop', (ev) => {
 });
 
 // ?src=URL opens a file from the web (read with range requests when the server allows)
-const src = new URLSearchParams(location.search).get('src');
+const { src } = opts;
 if (src) {
-  window.fourdvReady = openURL(src).then((s) => open(s, decodeURIComponent(src.split('/').pop())));
+  const name = decodeURIComponent(src.split('/').pop());
+  window.fourdvReady = openURL(src).then((s) => open(s, name), (e) => showError(name, e))
+    .then(applyStart);
 }

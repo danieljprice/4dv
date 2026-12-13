@@ -77,7 +77,40 @@ async function testAudio() {
   e.close();
 }
 
+/** The player page in presentation mode opens at the linked p and t; PageDown steps a stream. */
+async function testPresentation() {
+  step('presentation mode');
+  const frame = document.createElement('iframe');
+  frame.width = 640;
+  frame.height = 360;
+  frame.src = `../index.html?present=1&src=/player/Tests/FourDVKitTests/Fixtures/synth.4dv&p=10&t=3`;
+  const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+  document.body.append(frame);
+  await loaded;
+  const win = frame.contentWindow, doc = frame.contentDocument;
+  await win.fourdvReady;
+  const e = win.fourdv?.engine;
+  check('presentation: player open, welcome screen hidden', e && doc.getElementById('welcome').hidden
+        && doc.body.classList.contains('present'));
+  if (!e) return;
+  check('presentation: starts at p=10 (stream 2), t=3 s (frame 30)',
+        Math.abs(e.paramValue - 10) < 1e-9 && e.frameIndex === 30, { p: e.paramValue, frame: e.frameIndex });
+  check('presentation: controls hidden until the mouse moves', doc.body.classList.contains('idle'));
+  const key = (k) => doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key('PageDown');
+  check('presentation: PageDown steps up one stream', Math.abs(e.paramValue - 10 ** 1.5) < 1e-6, e.paramValue);
+  key('ArrowRight');
+  await e.busy;
+  key('Home');
+  await e.busy;
+  check('presentation: Home returns to the start', Math.abs(e.paramValue - 10) < 1e-9 && e.frameIndex === 30,
+        { p: e.paramValue, frame: e.frameIndex });
+  e.close();
+  frame.remove();
+}
+
 try {
+  await testPresentation();
   await testAudio();
   const e = await testFixture('synth.4dv');
   await testPlayback(e);

@@ -65,3 +65,16 @@ button svg { display: block; fill: currentColor; }
   display: flex; align-items: center; gap: 10px; padding: 0 16px; font-variant-numeric: tabular-nums; }
 #param { flex: 1; accent-color: var(--accent); }
 #param-value { min-width: 70px; }
+
+/* Full screen: the canvas keeps its aspect ratio inside the black screen */
+#player:fullscreen { background: #000; }
+#player:fullscreen #video { object-fit: contain; }
+
+/* Presentation mode (?present=1): controls and cursor appear only while the mouse moves */
+body.present.idle, body.present.idle * { cursor: none; }
+body.present #hud, body.present #param-bar { transition: opacity 0.4s; }
+body.present.idle #hud, body.present.idle #param-bar { opacity: 0; pointer-events: none; }
+#fs-hint { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); margin: 0;
+  padding: 8px 18px; border-radius: 18px; color: var(--text-dim); font-size: 13px;
+  pointer-events: none; animation: fade-out 0.8s 4s forwards; }
+@keyframes fade-out { to { opacity: 0; } }

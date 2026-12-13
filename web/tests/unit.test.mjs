@@ -9,6 +9,7 @@ import { Bundle4DV } from '../lib/bundle.js';
 import { parseManifest } from '../lib/manifest.js';
 import { ParameterAxis } from '../lib/axis.js';
 import { demuxMP4 } from '../lib/mp4.js';
+import { parseOptions } from '../lib/options.js';
 
 const FIXTURES = new URL('../../player/Tests/FourDVKitTests/Fixtures/', import.meta.url);
 const fixture = (name) => readFileSync(new URL(name, FIXTURES));
@@ -111,4 +112,23 @@ test('source: openURL uses ranges when the server supports them, else downloads'
       server.close();
     }
   }
+});
+
+test('options: defaults when the query is empty', () => {
+  assert.deepEqual(parseOptions(''),
+                   { src: null, present: false, p: null, t: null, autoplay: false, loop: null });
+});
+
+test('options: presentation link with start values', () => {
+  const o = parseOptions('?present=1&src=/files/taurus.4dv&p=12.5&t=3&autoplay=true&loop=0');
+  assert.deepEqual(o, { src: '/files/taurus.4dv', present: true, p: 12.5, t: 3, autoplay: true, loop: false });
+  assert.equal(parseOptions('p=-2e3').p, -2000);
+  assert.equal(parseOptions('loop=yes').loop, true);
+});
+
+test('options: invalid values fall back to the defaults', () => {
+  const o = parseOptions('present=maybe&p=abc&t=-1&autoplay=&loop=2');
+  assert.deepEqual(o, { src: null, present: false, p: null, t: null, autoplay: false, loop: null });
+  assert.equal(parseOptions('p=Infinity&t=').p, null);
+  assert.equal(parseOptions('t=').t, null);
 });

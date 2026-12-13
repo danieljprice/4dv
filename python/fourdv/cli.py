@@ -45,6 +45,34 @@ def cmd_multicam(a):
     print(f"wrote {a.output}")
 
 
+def cmd_gaia(a):
+    from .gaia.demo import build
+    build(a.output, a.param, a.view, a.span, a.frames, a.fps, a.gmax, release=a.release,
+          workers=a.workers, crf=a.crf, credit=a.credit, from_now=a.from_now)
+    print(f"wrote {a.output}")
+
+
+def cmd_stamp(a):
+    from .stamp import stamp
+    for f in a.files:
+        stamp(f, text=a.text, corner=a.corner)
+        print(f"stamped {f}")
+
+
+def cmd_present(a):
+    from .serve import present
+    try:
+        present(a.files, a.port, a.open)
+    except (OSError, ValueError) as e:
+        sys.exit(str(e))
+
+
+def cmd_poster(a):
+    from .poster import poster
+    value, frame = poster(a.file, a.output, a.p, a.t)
+    print(f"wrote {a.output} (frame {frame}, parameter {value:g})")
+
+
 def cmd_info(a):
     m, offsets = read_bundle(a.file)
     t, p, v = m.time, m.parameter, m.video
@@ -135,6 +163,52 @@ def main(argv=None):
     p.add_argument("--title")
     p.add_argument("--source")
     p.set_defaults(func=cmd_multicam)
+
+    p = sub.add_parser("gaia", help="render the Gaia sky: time plays stellar motions, the slider "
+                                    "scrubs wavelength, distance or metallicity")
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--param", default="wavelength",
+                   help="slider: wavelength, distance, metallicity or angle (taurus-swing) for the "
+                        "star-field views; the films in gaia/films each name their own")
+    p.add_argument("--view", default="sky",
+                   help="whole sky (sky); the Orion or Taurus field; 3D views of the stars within "
+                        "100 or 500 pc (cube, sphere500, orion-fly); Orion from stars within 500 pc "
+                        "(orion-sky500); face-on maps from above the plane (top100, top500); the "
+                        "Taurus extinction map with stars (taurus-dust, taurus-members, taurus-zoom-*, "
+                        "taurus-swing); or any view defined in gaia/films")
+    p.add_argument("--release", default="dr3", choices=("dr3", "dr4"), help="Gaia data release")
+    p.add_argument("--span", type=float, default=1e5, help="years either side of today")
+    p.add_argument("--from-now", action="store_true",
+                   help="play from today to +span instead of -span to +span (straight-line motion)")
+    p.add_argument("--frames", type=int, default=451)
+    p.add_argument("--fps", type=float, default=30)
+    p.add_argument("--gmax", type=float, default=12.0,
+                   help="faintest G magnitude drawn as individual stars")
+    p.add_argument("--workers", type=int, help="render processes (default 3; each needs ~1 GB)")
+    p.add_argument("--crf", type=int, default=24,
+                   help="H.264 quality (dense star fields are costly: 28 is ~40%% the size of 20)")
+    p.add_argument("--credit", default="© Daniel Price 2026",
+                   help="text burned into the bottom-left corner ('' for none)")
+    p.set_defaults(func=cmd_gaia)
+
+    p = sub.add_parser("stamp", help="burn a credit line into every stream of existing .4dv files")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--text", default="© Daniel Price 2026")
+    p.add_argument("--corner", choices=("bl", "br", "tl", "tr"), default="bl")
+    p.set_defaults(func=cmd_stamp)
+
+    p = sub.add_parser("present", help="serve .4dv files to the web player for linking from slides")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--open", action="store_true", help="open each link in the default browser")
+    p.set_defaults(func=cmd_present)
+
+    p = sub.add_parser("poster", help="save one frame of a .4dv as a PNG (e.g. a slide image)")
+    p.add_argument("file")
+    p.add_argument("-o", "--output", required=True, help="PNG file to write")
+    p.add_argument("--p", type=float, help="parameter value (nearest stream; default: middle stream)")
+    p.add_argument("--t", type=float, default=0.0, help="time in seconds")
+    p.set_defaults(func=cmd_poster)
 
     p = sub.add_parser("info", help="summarise a .4dv")
     p.add_argument("file")

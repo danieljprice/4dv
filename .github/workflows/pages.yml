@@ -1,0 +1,38 @@
+# Publishes the web player (the web/ folder) as the GitHub Pages site, so the player
+# is the site's front page. Movies committed under web/movies/ are served beside it:
+#   https://<user>.github.io/<repo>/?src=movies/NAME.4dv
+# Requires Settings -> Pages -> Source: "GitHub Actions".
+name: Deploy web player to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deployment at a time; let a running one finish
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Leave out the tests and the development server
+        run: rm -rf web/tests web/serve.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
