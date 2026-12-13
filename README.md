@@ -90,3 +90,11 @@ run `qlmanage -r cache`. `qlmanage -x -t -o /tmp file.4dv` renders a thumbnail.
 Tests: `swift test` (needs Xcode's toolchain, e.g.
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`).
 `FOURDV_BENCH=path/to/file.4dv swift test --filter Benchmark` reports decode timing.
+
+## Licence
+
+The software (Python tools, macOS player, web player) is licensed under the
+[Apache License 2.0](LICENSE). The format specification and manifest schema in
+[spec/](spec/) are licensed under [CC BY 4.0](spec/LICENSE): anyone may implement the
+4DV format, in open or proprietary software, without a licence or royalty.
+Copyright 2026 Daniel Price.
