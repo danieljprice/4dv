@@ -1,10 +1,10 @@
-# 4DV — parametric video
+# 4DV — A four dimensional video format
 
 A 4DV file (`.4dv`) holds video with two axes: **time**, which plays like
 normal video, and a **physical parameter** (wavelength, grain size, echo time,
-…) that the viewer scrubs with a slider while it plays. Each sampled parameter
-value is an ordinary frame-synchronised MP4 stream; the player blends the two
-streams that bracket the slider value on the GPU.
+…) that the viewer scrubs with a slider while it plays. Currently each sampled 
+parameter value is an ordinary frame-synchronised MP4 stream; the player blends
+the two streams that bracket the slider value on the GPU.
 
 | Directory | Contents |
 | --- | --- |
