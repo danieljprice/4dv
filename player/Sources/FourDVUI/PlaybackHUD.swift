@@ -59,9 +59,9 @@ struct PlaybackHUD: View {
                     .frame(width: Self.sideWidth)
             }
             HStack(spacing: 8) {
-                Text(clock(elapsed))
+                Text(physicalTime?.now ?? clock(elapsed))
                 Timeline(fraction: progress, onScrub: scrub, onScrubEnd: endScrub)
-                Text("-" + clock(duration - elapsed))
+                Text(physicalTime?.end ?? "-" + clock(duration - elapsed))
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
@@ -92,6 +92,22 @@ struct PlaybackHUD: View {
     private var duration: Double { Double(engine.frameCount) / fps }
     private var progress: Double {
         engine.frameCount > 1 ? Double(engine.frameIndex) / Double(engine.frameCount - 1) : 0
+    }
+
+    /// Physical time of the current and last frames, when the manifest gives time values
+    /// (e.g. "-42,100 yr" and "+100,000 yr"), shown in place of the playback clock.
+    private var physicalTime: (now: String, end: String)? {
+        let time = engine.manifest.time
+        guard let values = time.values, let last = values.last else { return nil }
+        let now = values[min(max(engine.frameIndex, 0), values.count - 1)]
+        return (physical(now, time.units), physical(last, time.units))
+    }
+
+    /// A time value to three significant figures, signed, with its units.
+    private func physical(_ x: Double, _ units: String) -> String {
+        let s = x.formatted(.number.precision(.significantDigits(3))
+            .sign(strategy: .always(includingZero: false)))
+        return units.isEmpty ? s : "\(s) \(units)"
     }
 
     /// m:ss.d, as used for elapsed and remaining time.
