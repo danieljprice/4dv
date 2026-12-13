@@ -13,10 +13,15 @@ struct PlaybackHUD: View {
     @State private var overPanel = false
     @State private var hideTask: Task<Void, Never>?
     @State private var resumeAfterScrub = false
+    /// Where the user has dragged the panel to, relative to its home position.
+    @State private var offset = CGSize.zero
+    @State private var dragStart: CGSize?
 
     private static let idleSeconds = 2.5
     /// Width of the slots either side of the transport buttons (keeps play centred).
     private static let sideWidth: CGFloat = 34
+    /// Size of the panel (its height is approximate), used to keep it inside the video.
+    private static let panelSize = CGSize(width: 360, height: 92)
 
     private var rateLabel: String {
         guard engine.isPlaying, engine.rate != 1 else { return "" }
@@ -24,23 +29,48 @@ struct PlaybackHUD: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // Transparent layer over the whole video, used only to track the mouse
-            Color.clear
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active: reveal()
-                    case .ended: if engine.isPlaying { hide() }
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                // Transparent layer over the whole video, used only to track the mouse
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active: reveal()
+                        case .ended: if engine.isPlaying { hide() }
+                        }
                     }
-                }
-            panel
-                .onHover { overPanel = $0; if $0 { reveal() } else { scheduleHide() } }
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(visible)
-                .padding(.bottom, bottomInset)
+                panel
+                    .onHover { overPanel = $0; if $0 { reveal() } else { scheduleHide() } }
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(visible)
+                    .padding(.bottom, bottomInset)
+                    .offset(clamped(offset, in: geo.size))
+                    .gesture(drag(in: geo.size))
+            }
         }
         .onChange(of: engine.isPlaying) { _, playing in playing ? scheduleHide() : reveal() }
+    }
+
+    /// Dragging the panel by its background moves it, as in QuickTime Player (the buttons
+    /// and the timeline keep their own clicks and drags).
+    private func drag(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStart ?? clamped(offset, in: size)
+                dragStart = start
+                offset = clamped(CGSize(width: start.width + value.translation.width,
+                                        height: start.height + value.translation.height), in: size)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+
+    /// The panel's displacement from its home at the bottom centre, kept inside the video.
+    private func clamped(_ offset: CGSize, in size: CGSize) -> CGSize {
+        let reachX = max(0, (size.width - Self.panelSize.width) / 2)
+        let reachUp = max(0, size.height - bottomInset - Self.panelSize.height)
+        return CGSize(width: min(max(offset.width, -reachX), reachX),
+                      height: min(max(offset.height, -reachUp), 0))
     }
 
     private var panel: some View {
@@ -68,7 +98,7 @@ struct PlaybackHUD: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .frame(width: 360)
+        .frame(width: Self.panelSize.width)
         .modifier(HUDSurface(cornerRadius: 24))
         .environment(\.colorScheme, .dark)
     }

@@ -9,26 +9,89 @@ struct FourDVPlayerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        Window("4DV Player", id: "player") {
-            ContentView()
-                .environmentObject(AppModel.shared)
+        // One window per movie: the window's value is the file it shows (nil: empty window).
+        // Asking for a file that is already open brings its window forward.
+        WindowGroup("4DV Player", id: "player", for: URL.self) { $url in
+            ContentView(url: $url)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Open…") { AppModel.shared.showOpenPanel() }
+                Button("Open…") { OpenRouter.shared.showOpenPanel() }
                     .keyboardShortcut("o")
             }
         }
     }
 }
 
-/// Owns the open file and routes open requests (menu, Finder, drag and drop, command line).
+/// Routes open requests (menu, Finder, command line) to windows: an empty window takes the
+/// file, otherwise a new window opens for it.
 @MainActor
-final class AppModel: ObservableObject {
-    static let shared = AppModel()
+final class OpenRouter {
+    static let shared = OpenRouter()
 
+    /// Opens a window for a file; supplied by the first window, since only views can do so.
+    var openWindow: ((URL) -> Void)? {
+        didSet { let waiting = pending; pending = []; waiting.forEach(open) }
+    }
+    /// Empty windows, each with the closure that gives it a file.
+    private var emptyWindows: [ObjectIdentifier: (URL) -> Void] = [:]
+    private var models: [ObjectIdentifier: WeakModel] = [:]
+    /// Requests that arrived before any window existed.
+    private var pending: [URL] = []
+
+    private struct WeakModel { weak var model: PlayerModel? }
+
+    func register(_ model: PlayerModel) { models[ObjectIdentifier(model)] = WeakModel(model: model) }
+
+    func unregister(_ model: PlayerModel) {
+        models[ObjectIdentifier(model)] = nil
+        emptyWindows[ObjectIdentifier(model)] = nil
+    }
+
+    /// Note whether a window is empty; `adopt` gives it a file.
+    func setEmpty(_ model: PlayerModel, adopt: ((URL) -> Void)?) {
+        emptyWindows[ObjectIdentifier(model)] = adopt
+    }
+
+    func open(_ url: URL) {
+        let url = url.standardizedFileURL
+        let live = models.values.compactMap(\.model)
+        if let shown = live.first(where: { $0.url == url }) {
+            shown.metalView?.window?.makeKeyAndOrderFront(nil)      // already open: show it
+        } else if let empty = live.first(where: { emptyWindows[ObjectIdentifier($0)] != nil }) {
+            let adopt = emptyWindows.removeValue(forKey: ObjectIdentifier(empty))
+            empty.open(url)                 // claims the file at once, before the view updates
+            adopt?(url)
+        } else if let openWindow {
+            openWindow(url)
+        } else {
+            pending.append(url)
+        }
+    }
+
+    func showOpenPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "4dv") ?? .data]
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { panel.urls.forEach(open) }
+    }
+
+    /// The model of the window that has keyboard focus.
+    var keyModel: PlayerModel? {
+        models.values.compactMap(\.model).first { $0.metalView?.window === NSApp.keyWindow }
+    }
+
+    func removeTemporaryFiles() {
+        models.values.forEach { $0.model?.engine?.bundle.removeTemporaryFiles() }
+    }
+}
+
+/// One window's movie: owns the open file and its renderer.
+@MainActor
+final class PlayerModel: ObservableObject {
     @Published private(set) var engine: PlaybackEngine?
     @Published var errorMessage: String?
+    private(set) var url: URL?
     let renderer = BlendRenderer()
     /// The player's Metal view; once it is in its window, size the window to the movie.
     weak var metalView: MTKView? {
@@ -40,6 +103,8 @@ final class AppModel: ObservableObject {
     func open(_ url: URL) {
         dbg("open \(url.path)")
         guard let renderer else { errorMessage = "Metal is not available on this Mac"; return }
+        guard url != self.url else { return }
+        self.url = url
         engine?.pause()
         Task {
             do {
@@ -47,18 +112,19 @@ final class AppModel: ObservableObject {
                 engine = try await PlaybackEngine.open(url, renderer: renderer)
                 old?.bundle.removeTemporaryFiles()
                 fitWindowToVideo()
+                dbg("opened \(url.lastPathComponent), windows=\(NSApp.windows.filter(\.isVisible).count)")
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
             } catch {
+                self.url = nil
                 errorMessage = "Could not open \(url.lastPathComponent): \(error)"
             }
         }
     }
 
-    func showOpenPanel() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "4dv") ?? .data]
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { open(url) }
+    /// Stop playback and delete unpacked streams when the window closes.
+    func close() {
+        engine?.pause()
+        engine?.bundle.removeTemporaryFiles()
     }
 
     /// Size the window to the movie, as QuickTime does: actual size (1 pixel per
@@ -109,23 +175,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { AppModel.shared.handleKey(event) } ? nil : event
+            MainActor.assumeIsolated { OpenRouter.shared.keyModel?.handleKey(event) ?? false } ? nil : event
         }
-        // A file given on the command line, e.g. `swift run FourDVPlayer file.4dv`.
-        if let arg = CommandLine.arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) {
-            MainActor.assumeIsolated { AppModel.shared.open(URL(fileURLWithPath: arg)) }
-        }
+        // Files given on the command line, e.g. `swift run FourDVPlayer a.4dv b.4dv`.
+        let files = CommandLine.arguments.dropFirst().filter { $0.hasSuffix(".4dv") }
+        MainActor.assumeIsolated { files.forEach { OpenRouter.shared.open(URL(fileURLWithPath: $0)) } }
     }
 
     /// Files opened from Finder (double-click, Open With, drag onto the Dock icon).
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let url = urls.first { MainActor.assumeIsolated { AppModel.shared.open(url) } }
+        MainActor.assumeIsolated { urls.forEach(OpenRouter.shared.open) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { AppModel.shared.engine?.bundle.removeTemporaryFiles() }
+        MainActor.assumeIsolated { OpenRouter.shared.removeTemporaryFiles() }
     }
 }
 
