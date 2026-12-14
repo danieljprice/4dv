@@ -189,17 +189,27 @@ struct HUDSurface: ViewModifier {
     let cornerRadius: CGFloat
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
 
+    // The compiler check lets the package build with an SDK older than macOS 26,
+    // which has no Liquid Glass; the result then always uses the frosted material.
     func body(content: Content) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26, *) {
             GlassEffectContainer {
                 content.glassEffect(.regular, in: shape)
             }
         } else {
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.12)))
-                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+            frosted(content)
         }
+        #else
+        frosted(content)
+        #endif
+    }
+
+    private func frosted(_ content: Content) -> some View {
+        content
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.12)))
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
     }
 }
 
@@ -218,18 +228,24 @@ struct PlayButton: View {
             .frame(width: diameter, height: diameter)
             .contentShape(Circle())
             .contentTransition(.symbolEffect(.replace))
+        let button = Button(action: action) { icon }.buttonStyle(.plain)
         Group {
+            #if compiler(>=6.2)
             if #available(macOS 26, *) {
-                Button(action: action) { icon }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: Circle())
+                button.glassEffect(.regular.interactive(), in: Circle())
             } else {
-                Button(action: action) { icon }
-                    .buttonStyle(.plain)
-                    .background(.white.opacity(0.18), in: Circle())
+                tinted(button)
             }
+            #else
+            tinted(button)
+            #endif
         }
         .help("Play / pause (space)")
+    }
+
+    /// Plain translucent disc, used where Liquid Glass is unavailable.
+    private func tinted(_ button: some View) -> some View {
+        button.background(.white.opacity(0.18), in: Circle())
     }
 }
 

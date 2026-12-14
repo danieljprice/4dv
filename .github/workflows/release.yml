@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   player:
-    runs-on: macos-15          # Apple Silicon: the app is arm64 only
+    runs-on: macos-latest       # Apple Silicon: the app is arm64 only
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
