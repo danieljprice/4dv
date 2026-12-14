@@ -95,10 +95,8 @@ Tests: `swift test` (needs Xcode's toolchain, e.g.
 
 ## Web player
 
-Plain ES modules: no build step and no third-party code. It needs a browser with
-WebCodecs and WebGL2 (current Chrome, Edge, Firefox and Safari). Serve the repository
-root with any static web server; `web/serve.py` adds HTTP Range support, so streams
-are fetched straight out of the .4dv file instead of downloading it whole:
+The web player needs a browser with WebCodecs and WebGL2 (current Chrome, Edge, Firefox and Safari).
+You can launch a local static web server for testing as follows:
 
 ```bash
 python3 web/serve.py                 # then open one of:
@@ -106,7 +104,7 @@ python3 web/serve.py                 # then open one of:
 # http://localhost:8000/web/?src=/examples/pds70-grainsize.4dv
 ```
 
-Controls and keyboard shortcuts match the macOS player. URL parameters:
+Controls and keyboard shortcuts are as in the macOS player. You can also give URL parameters:
 
 | parameter   | meaning                                                                  |
 |-------------|--------------------------------------------------------------------------|
