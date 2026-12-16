@@ -125,6 +125,16 @@ fourdv present taurus.4dv pds70.4dv     # prints one link per file; --open, --po
 fourdv poster taurus.4dv -o taurus.png --p 450 --t 2   # a still for the slide
 ```
 
+For places that only play ordinary video (Slack, email, a slide with no network),
+flatten the file to a plain MP4. The slider sweeps from the first stream to the last
+while time plays, with the slider drawn into the picture:
+
+```bash
+fourdv export taurus.4dv -o taurus.mp4             # sweep the slider once
+fourdv export taurus.4dv -o taurus.mp4 --plays 4   # slower sweep: the movie plays 4 times
+fourdv export taurus.4dv -o taurus.mp4 --p 450     # hold the slider at one value
+```
+
 `fourdv present` serves the web player and the named files (from anywhere on disk)
 until Ctrl-C, printing links such as
 `http://localhost:8000/web/?present=1&src=/files/taurus.4dv`. In Google Slides or

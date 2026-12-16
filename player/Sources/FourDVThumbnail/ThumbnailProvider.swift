@@ -14,7 +14,10 @@ final class ThumbnailProvider: QLThumbnailProvider {
                                     in: request.maximumSize)
                 let reply = QLThumbnailReply(contextSize: size) { ctx in
                     ctx.interpolationQuality = .high
-                    ctx.draw(image, in: CGRect(origin: .zero, size: size))
+                    // Fill the whole bitmap: on Retina requests the context is size * scale
+                    // pixels but not scaled to match, so a rect in points covers only a corner.
+                    let pixels = CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)
+                    ctx.draw(image, in: ctx.convertToUserSpace(pixels))
                     return true
                 }
                 reply.extensionBadge = "4DV"

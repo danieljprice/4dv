@@ -73,6 +73,12 @@ def cmd_poster(a):
     print(f"wrote {a.output} (frame {frame}, parameter {value:g})")
 
 
+def cmd_export(a):
+    from .export import export
+    frames, fps = export(a.file, a.output, a.p, a.plays, not a.no_slider, a.crf)
+    print(f"wrote {a.output} ({frames} frames, {frames / fps:.1f} s)")
+
+
 def cmd_info(a):
     m, offsets = read_bundle(a.file)
     t, p, v = m.time, m.parameter, m.video
@@ -209,6 +215,18 @@ def main(argv=None):
     p.add_argument("--p", type=float, help="parameter value (nearest stream; default: middle stream)")
     p.add_argument("--t", type=float, default=0.0, help="time in seconds")
     p.set_defaults(func=cmd_poster)
+
+    p = sub.add_parser("export", help="flatten a .4dv into a plain MP4 (for chat apps, slides, "
+                                      "the web): the slider sweeps its range, or holds one value")
+    p.add_argument("file")
+    p.add_argument("-o", "--output", required=True, help="MP4 file to write")
+    p.add_argument("--p", type=float, help="hold the slider at this value (default: sweep it "
+                                           "from the first stream to the last)")
+    p.add_argument("--plays", type=int, default=1,
+                   help="times the movie plays through during the export (slows the sweep)")
+    p.add_argument("--no-slider", action="store_true", help="do not draw the slider in the picture")
+    p.add_argument("--crf", type=int, default=18, help="H.264 quality (lower is better)")
+    p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("info", help="summarise a .4dv")
     p.add_argument("file")

@@ -85,5 +85,36 @@ class TestPresent(unittest.TestCase):
         self.assertTrue(near(img.getpixel((bar - 4, 300)), (56, 140, 89)))
 
 
+    def test_export_schedule(self):
+        from fourdv.export import filter_graph, locate, runs, schedule
+        self.assertEqual(locate([0.0, 1.0, 2.0], 1.5), (1, 0.5))
+        self.assertEqual(locate([0.0, 1.0, 2.0], 9.0), (1, 1.0))    # clamped to the last stream
+        m, _ = read_bundle(self.file)
+        sweep = schedule(m, plays=2)
+        self.assertEqual(len(sweep), 120)
+        self.assertEqual(sweep[0], (0, 0, 0.0, 0.0))
+        self.assertEqual(sweep[60][0], 0)                           # second play starts over
+        self.assertEqual(sweep[-1][1:], (3, 1.0, 1.0))              # ends on the last stream
+        segments = runs(sweep)
+        self.assertEqual(sum(r[2] for r in segments), 120)
+        self.assertEqual([r[0] for r in segments], [0, 1, 2, 3])
+        twice = runs(schedule(m, value=4.0, plays=2))               # split where time wraps
+        self.assertEqual([r[:3] for r in twice], [(1, 0, 60), (1, 0, 60)])
+        held = runs(schedule(m, value=10.0))                        # exactly on stream 2
+        self.assertEqual(held, [(2, 0, 60, 0.0, 0.0)])
+        graph, streams = filter_graph(held)
+        self.assertEqual(streams, [2])
+        self.assertNotIn("blend", graph)
+
+    def test_export(self):
+        from fourdv.export import export
+        from fourdv.probe import probe
+        out = os.path.join(self.tmp.name, "flat.mp4")
+        self.assertEqual(export(self.file, out), (60, 10.0))
+        info = probe(out)
+        self.assertEqual((info["width"], info["height"], info["frame_count"]), (640, 360, 60))
+        self.assertEqual(export(self.file, out, value=4.0, plays=2, slider=False), (120, 10.0))
+        self.assertEqual(probe(out)["frame_count"], 120)
+
 if __name__ == "__main__":
     unittest.main()
